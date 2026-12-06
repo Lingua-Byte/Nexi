@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Metalinguagem</title>
+<style>
+  html,body{margin:0;padding:0;background:#111;}
+  #stage{width:540px;height:960px;overflow:hidden;position:relative;}
+  svg{display:block}
+  text{font-family:"Inter","Inter Display",sans-serif;}
+</style>
+</head>
+<body>
+<div id="stage"><svg id="svg" width="540" height="960" viewBox="0 0 540 960"></svg></div>
+<script>
+/* ===== Utilidades ===== */
+const BEAT = 0.5;             // 120 BPM
+const SCENE = 4;              // 8 tempos por cena
+const TOTAL = 32;
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const eo=t=>1-Math.pow(1-clamp(t),3);
+const eio=t=>{t=clamp(t);return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2};
+const back=t=>{t=clamp(t);const c1=1.9,c3=c1+1;return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2)};
+const elastic=t=>{t=clamp(t);if(t===0||t===1)return t;return Math.pow(2,-10*t)*Math.sin((t*10-.75)*(2*Math.PI/3))+1};
+const bounce=t=>Math.abs(Math.sin(t*Math.PI));
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const INK='#1d1a2b';
+const _cv=document.createElement('canvas').getContext('2d');
+function mw(txt,size,weight=900,fam='Inter'){_cv.font=`${weight} ${size}px ${fam}`;return _cv.measureText(txt).width;}
+
+/* piscar: fechado por ~0.12s em momentos fixos */
+function blinkAt(t,seed){const p=(t+seed*1.37)%3.1;return p<0.12?1-Math.abs(p-0.06)/0.06:0;}
+
+/* ===== Personagem: BIA (balão de fala) ===== */
+function bia(x,y,s,o={}){
+  const t=o.t||0, talk=o.talk||0, look=o.look||[0,0], mood=o.mood||'feliz';
+  const sq=o.squash||0;                     // + achata, - estica
+  const bl=Math.max(blinkAt(t,1),o.blink||0);
+  const sx=1+sq*0.18, sy=1-sq*0.18;
+  const mouthH=4+talk*20;
+  const arm=o.arm||0;                       // 0 parado, 1 aceno
+  const wave=Math.sin(t*14)*25*arm;
+  const legL=Math.sin(t*Math.PI*4)*(o.walk||0)*14, legR=-legL;
+  const eyeY=-30, eyeDX=26;
+  const pupil=(cx)=>`<circle cx="${cx+look[0]*6}" cy="${eyeY+look[1]*6}" r="9" fill="${INK}"/>
+     <circle cx="${cx+look[0]*6+3}" cy="${eyeY+look[1]*6-4}" r="3.2" fill="#fff"/>`;
+  const eye=(cx)=> bl>0.5
+     ? `<path d="M${cx-14} ${eyeY} q14 ${10} 28 0" stroke="${INK}" stroke-width="5" fill="none" stroke-linecap="round"/>`
+     : `<ellipse cx="${cx}" cy="${eyeY}" rx="16" ry="${19*(1-bl)}" fill="#fff" stroke="${INK}" stroke-width="5"/>${pupil(cx)}`;
+  const brows = mood==='surpresa'
+     ? `<path d="M${-eyeDX-14} ${eyeY-32} q14 -10 26 -2" stroke="${INK}" stroke-width="5" fill="none" stroke-linecap="round"/>
+        <path d="M${eyeDX-12} ${eyeY-34} q14 -8 26 2" stroke="${INK}" stroke-width="5" fill="none" stroke-linecap="round"/>`
+     : mood==='esperta'
+     ? `<path d="M${-eyeDX-14} ${eyeY-28} l26 4" stroke="${INK}" stroke-width="5" stroke-linecap="round"/>
+        <path d="M${eyeDX-12} ${eyeY-26} q14 -12 26 -4" stroke="${INK}" stroke-width="5" fill="none" stroke-linecap="round"/>`
+     : '';
+  const mouth = mood==='surpresa'
+     ? `<ellipse cx="0" cy="14" rx="${9+talk*4}" ry="${11+talk*6}" fill="#7a1f3d" stroke="${INK}" stroke-width="5"/>`
+     : `<path d="M-22 6 q22 ${mouthH+14} 44 0 z" fill="#7a1f3d" stroke="${INK}" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M-12 ${10+mouthH*0.55} q12 ${-8} 24 0" fill="#ff7a93" opacity="${talk>0.2?1:0}"/>`;
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <ellipse cx="0" cy="120" rx="${80*sx}" ry="12" fill="${INK}" opacity=".18"/>
+    <!-- pernas -->
+    <path d="M-28 70 L${-32+legL} 112" stroke="${INK}" stroke-width="9" stroke-linecap="round"/>
+    <path d="M28 70 L${32+legR} 112" stroke="${INK}" stroke-width="9" stroke-linecap="round"/>
+    <ellipse cx="${-38+legL}" cy="114" rx="16" ry="8" fill="#ff5c39" stroke="${INK}" stroke-width="5"/>
+    <ellipse cx="${38+legR}" cy="114" rx="16" ry="8" fill="#ff5c39" stroke="${INK}" stroke-width="5"/>
+    <g transform="translate(0 ${70}) scale(${sx} ${sy}) translate(0 ${-70})">
+      <!-- braços -->
+      <path d="M-92 0 q-30 20 -26 50" stroke="${INK}" stroke-width="9" fill="none" stroke-linecap="round"/>
+      <g transform="rotate(${-40+wave-arm*80} 92 0)"><path d="M92 0 q30 20 26 50" stroke="${INK}" stroke-width="9" fill="none" stroke-linecap="round"/><circle cx="118" cy="52" r="10" fill="#fff" stroke="${INK}" stroke-width="5"/></g>
+      <circle cx="-118" cy="52" r="10" fill="#fff" stroke="${INK}" stroke-width="5"/>
+      <!-- corpo: balão com rabinho -->
+      <path d="M-40 66 L-58 104 L-4 72 Z" fill="#fff" stroke="${INK}" stroke-width="7" stroke-linejoin="round"/>
+      <ellipse cx="0" cy="0" rx="104" ry="80" fill="#fff" stroke="${INK}" stroke-width="7"/>
+      <path d="M-28 70 L-50 98 L-8 70" fill="#fff"/>
+      <path d="M-70 -50 q30 -24 70 -26" stroke="#d8e9ff" stroke-width="12" fill="none" stroke-linecap="round"/>
+      ${o.inner?o.inner:''}
+      <!-- rosto -->
+      ${o.inner?'':`
+      <ellipse cx="-58" cy="4" rx="13" ry="8" fill="#ff9db0" opacity=".8"/>
+      <ellipse cx="58" cy="4" rx="13" ry="8" fill="#ff9db0" opacity=".8"/>
+      ${eye(-eyeDX)}${eye(eyeDX)}${brows}${mouth}`}
+    </g>
+  </g>`;
+}
+
+/* ===== Personagem: TICO (lápis) ===== */
+function tico(x,y,s,o={}){
+  const t=o.t||0, talk=o.talk||0, look=o.look||[0,0], mood=o.mood||'feliz';
+  const rot=o.rot||0, sq=o.squash||0;
+  const bl=Math.max(blinkAt(t,2.3),o.blink||0);
+  const sx=1+sq*0.15, sy=1-sq*0.15;
+  const legL=Math.sin(t*Math.PI*(o.walkSpeed||4))*(o.walk||0)*18, legR=-legL;
+  const armA=o.armA??20, armB=o.armB??-20;
+  const eyeY=-70;
+  const eye=(cx)=> bl>0.5
+     ? `<path d="M${cx-10} ${eyeY} q10 8 20 0" stroke="${INK}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
+     : `<ellipse cx="${cx}" cy="${eyeY}" rx="12" ry="${15*(1-bl)}" fill="#fff" stroke="${INK}" stroke-width="4.5"/>
+        <circle cx="${cx+look[0]*4}" cy="${eyeY+look[1]*5}" r="6.5" fill="${INK}"/>
+        <circle cx="${cx+look[0]*4+2}" cy="${eyeY+look[1]*5-3}" r="2.3" fill="#fff"/>`;
+  const mouth = mood==='surpresa'
+     ? `<ellipse cx="0" cy="-36" rx="8" ry="${10+talk*5}" fill="#7a1f3d" stroke="${INK}" stroke-width="4.5"/>`
+     : mood==='tonto'
+     ? `<path d="M-14 -36 q7 -8 14 0 q7 8 14 0" stroke="${INK}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`
+     : `<path d="M-15 -42 q15 ${10+talk*16} 30 0 z" fill="#7a1f3d" stroke="${INK}" stroke-width="4.5" stroke-linejoin="round"/>`;
+  const eyesBlock = mood==='tonto'
+     ? `<g stroke="${INK}" stroke-width="4.5" stroke-linecap="round"><path d="M-27 -78 l14 14 M-13 -78 l-14 14"/><path d="M13 -78 l14 14 M27 -78 l-14 14"/></g>`
+     : eye(-19)+eye(19);
+  return `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})">
+    <ellipse cx="0" cy="96" rx="${50*sx}" ry="9" fill="${INK}" opacity=".18"/>
+    <path d="M-14 50 L${-16+legL} 90" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>
+    <path d="M14 50 L${16+legR} 90" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>
+    <ellipse cx="${-22+legL}" cy="92" rx="14" ry="7" fill="#2f6bff" stroke="${INK}" stroke-width="4.5"/>
+    <ellipse cx="${22+legR}" cy="92" rx="14" ry="7" fill="#2f6bff" stroke="${INK}" stroke-width="4.5"/>
+    <g transform="translate(0 50) scale(${sx} ${sy}) translate(0 -50)">
+      <g transform="rotate(${armA} -38 -10)"><path d="M-38 -10 q-26 14 -30 40" stroke="${INK}" stroke-width="8" fill="none" stroke-linecap="round"/><circle cx="-68" cy="32" r="8" fill="#ffd23f" stroke="${INK}" stroke-width="4.5"/></g>
+      <g transform="rotate(${armB} 38 -10)"><path d="M38 -10 q26 14 30 40" stroke="${INK}" stroke-width="8" fill="none" stroke-linecap="round"/><circle cx="68" cy="32" r="8" fill="#ffd23f" stroke="${INK}" stroke-width="4.5"/></g>
+      <!-- borracha e anel -->
+      <rect x="-38" y="-160" width="76" height="40" rx="16" fill="#ff8fab" stroke="${INK}" stroke-width="6"/>
+      <rect x="-40" y="-128" width="80" height="22" fill="#c9ccd6" stroke="${INK}" stroke-width="6"/>
+      <!-- corpo -->
+      <path d="M-38 -106 L38 -106 L38 30 L0 76 L-38 30 Z" fill="#ffd23f" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M-13 -106 L-13 30 M13 -106 L13 30" stroke="#e8a900" stroke-width="5"/>
+      <path d="M-38 30 L38 30 L0 76 Z" fill="#f5d6a8" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M-11 63 L11 63 L0 76 Z" fill="${INK}"/>
+      <!-- rosto -->
+      <rect x="-34" y="-96" width="68" height="74" rx="18" fill="#ffe27a"/>
+      <ellipse cx="-27" cy="-50" rx="8" ry="5" fill="#ff9db0"/>
+      <ellipse cx="27" cy="-50" rx="8" ry="5" fill="#ff9db0"/>
+      ${eyesBlock}${mouth}
+    </g>
+  </g>`;
+}
+
+/* ===== Cenários ===== */
+function fundo(c1,c2,t,dots='#000'){
+  return `<defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></radialGradient>
+    <pattern id="ht" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(30) translate(${(t*12)%16} 0)"><circle cx="4" cy="4" r="2.2" fill="${dots}" opacity=".09"/></pattern>
+  </defs>
+  <rect width="540" height="960" fill="url(#bg)"/><rect width="540" height="960" fill="url(#ht)"/>`;
+}
+function raios(cx,cy,t,cor,op=.18){
+  let s='';const n=16;
+  for(let i=0;i<n;i++){const a=(i/n)*Math.PI*2+t*0.25, b=a+Math.PI/n;
+    s+=`<path d="M${cx} ${cy} L${cx+Math.cos(a)*900} ${cy+Math.sin(a)*900} L${cx+Math.cos(b)*900} ${cy+Math.sin(b)*900} Z" fill="${cor}" opacity="${op}"/>`;}
+  return s;
+}
+function chao(y,cor){return `<path d="M0 ${y} Q270 ${y-18} 540 ${y} L540 960 L0 960 Z" fill="${cor}" stroke="${INK}" stroke-width="6"/>`;}
+
+/* Legenda estilo karaokê: palavras acendem no tempo */
+function legenda(words,t0,t,cor='#ffd23f',y=842){
+  // words: array de [palavra, tempoRelativo]
+  const lines=[[]];let w=0;
+  const size=34, max=470;
+  const sp=mw(' ',size);const measure=s=>mw(s,size)+sp;
+  for(const [p,tt] of words){const m=measure(p+' ');if(w+m>max&&lines[lines.length-1].length){lines.push([]);w=0;}lines[lines.length-1].push([p,tt,m]);w+=m;}
+  let out='';const lh=46;const top=y-(lines.length-1)*lh/2;
+  const boxH=lines.length*lh+34;
+  out+=`<rect x="22" y="${top-lh/2-12}" width="496" height="${boxH}" rx="26" fill="${INK}" opacity=".88"/>`;
+  lines.forEach((ln,i)=>{
+    const tot=ln.reduce((a,b)=>a+b[2],0);let x=270-tot/2;
+    x+=sp/2;
+    ln.forEach(([p,tt,m])=>{
+      const on=t-t0>=tt;
+      const pop=on?1+0.12*(1-eo((t-t0-tt)/0.25)):1;
+      const cx=x+(m-sp)/2, cy=top+i*lh;
+      out+=`<g transform="translate(${cx} ${cy}) scale(${pop})"><text x="0" y="12" font-size="${size}" font-weight="900" text-anchor="middle" fill="${on?cor:'#fff'}" opacity="${on?1:.55}">${esc(p)}</text></g>`;
+      x+=m;
+    });
+  });
+  return out;
+}
+function W(str,start=0.1,step=BEAT/2){return str.split(' ').map((p,i)=>[p,start+i*step]);}
+
+function bolha(x,y,w,h,txt,t,size=30,tail='bl',cor='#fff'){
+  const k=back(t/0.35);
+  const tails={bl:`M${-w/2+40} ${h/2-4} L${-w/2+20} ${h/2+34} L${-w/2+80} ${h/2-4}`,
+               br:`M${w/2-40} ${h/2-4} L${w/2-20} ${h/2+34} L${w/2-80} ${h/2-4}`};
+  const lines=txt.split('\n');
+  return `<g transform="translate(${x} ${y}) scale(${k})" opacity="${clamp(t/0.1)}">
+    <path d="${tails[tail]}" fill="${cor}" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+    <rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="30" fill="${cor}" stroke="${INK}" stroke-width="6"/>
+    <path d="${tails[tail]}" fill="${cor}" transform="translate(0 -7)"/>
+    ${lines.map((l,i)=>`<text x="0" y="${(i-(lines.length-1)/2)*size*1.15+size*0.36}" font-size="${size}" font-weight="900" text-anchor="middle" fill="${INK}">${esc(l)}</text>`).join('')}
+  </g>`;
+}
+const talkAt=(t,a,b)=> (t>a&&t<b)? Math.abs(Math.sin((t-a)*16))*(0.6+0.4*Math.sin(t*5)) : 0;
+const hop=(t,amp=14)=>-bounce(t/BEAT)*amp;   // pulinho no ritmo
+
+/* ===== Cenas ===== */
+const cenas=[
+ // 0 — Título
+ (t)=>{
+  let s=fundo('#ffcf4a','#ff8a3d',t)+raios(270,330,t,'#fff',.22);
+  const word='METALINGUAGEM';
+  const sizes=[64];
+  const ws=word.split('').map(c=>mw(c,46)+2);let x0=270-ws.reduce((a,b)=>a+b,0)/2;let acc=0;
+  word.split('').forEach((c,i)=>{const cx=x0+acc+ws[i]/2;acc+=ws[i];
+    const d=0.08*i, k=t-d;
+    const y=lerp(-120,250,elastic(clamp(k/0.9)));
+    const r=Math.sin(t*6+i)*4*clamp(k);
+    const cols=['#ff3d6e','#2f6bff','#1d1a2b','#21b573'];
+    s+=`<g transform="translate(${cx} ${y}) rotate(${r})"><text x="0" y="0" font-size="46" font-weight="900" text-anchor="middle" fill="${cols[i%4]}" stroke="${INK}" stroke-width="3" paint-order="stroke">${c}</text></g>`;
+  });
+  const by=lerp(1100,560,back(clamp((t-1.0)/0.6)));
+  s+=chao(720,'#ffe9a8');
+  s+=bia(270,by+hop(t-1.6,10),1.25,{t,talk:talkAt(t,1.8,3.8),look:[0,-0.4],squash:Math.sin(t*12.566)*0.06,arm:t>2.4?1:0});
+  s+=`<text x="270" y="320" font-size="22" font-weight="800" text-anchor="middle" fill="${INK}" opacity="${clamp((t-1.2)/0.4)}" letter-spacing="3">QUANDO A LÍNGUA FALA DELA MESMA</text>`;
+  s+=legenda(W('Metalinguagem é a língua falando da própria língua!',0.3,0.33),0,t);
+  return s;
+ },
+ // 1 — Balão de fala que fala
+ (t)=>{
+  let s=fundo('#8fd3ff','#3d7dff',t,'#fff')+raios(270,420,t,'#fff',.14);
+  s+=chao(720,'#bfe6ff');
+  const zoom=lerp(1.1,1.45,eio(t/4));
+  s+=bia(270,500+hop(t,8),zoom,{t,talk:talkAt(t,0.2,3.6),look:[Math.sin(t*1.3)*0.5,0],mood:t>2.2?'esperta':'feliz',squash:Math.sin(t*12.566)*0.05});
+  s+=bolha(270,170,420,120,'Eu sou um balão de fala…\n…falando de balão!',t-0.4,28);
+  if(t>2.4){const k=back((t-2.4)/0.4);
+    s+=`<g transform="translate(430 330) rotate(${12+Math.sin(t*8)*4}) scale(${k})"><rect x="-70" y="-34" width="140" height="68" rx="12" fill="#ff3d6e" stroke="${INK}" stroke-width="6"/><text x="0" y="14" font-size="40" font-weight="900" text-anchor="middle" fill="#fff">META!</text></g>`;}
+  s+=legenda(W('Um balão que fala de balão: isso é meta!',0.2,0.36),0,t);
+  return s;
+ },
+ // 2 — Dicionário
+ (t)=>{
+  let s=fundo('#c6f5d2','#21b573',t);
+  const open=eio(clamp((t-0.2)/0.7));
+  // livro
+  const bx=270, by=340;
+  s+=`<g transform="translate(${bx} ${by})">
+    <rect x="-210" y="-150" width="420" height="300" rx="14" fill="#7b3fe4" stroke="${INK}" stroke-width="7"/>
+    <g transform="scale(${lerp(0.02,1,open)} 1)">
+      <rect x="-200" y="-140" width="400" height="280" rx="8" fill="#fffaf0" stroke="${INK}" stroke-width="5"/>
+      <line x1="0" y1="-140" x2="0" y2="140" stroke="${INK}" stroke-width="4"/>
+    </g>
+    <g opacity="${clamp((t-0.8)/0.3)}">
+      <text x="-100" y="-90" font-size="30" font-weight="900" text-anchor="middle" fill="${INK}">pa·la·vra</text>
+      <text x="-100" y="-62" font-size="15" font-weight="700" text-anchor="middle" fill="#7b3fe4">substantivo feminino</text>
+      ${['unidade da língua','que tem som','e significado.'].map((l,i)=>`<text x="-100" y="${-24+i*26}" font-size="18" font-weight="600" text-anchor="middle" fill="${INK}" opacity="${clamp((t-1.2-i*0.3)/0.2)}">${l}</text>`).join('')}
+      <text x="100" y="-90" font-size="30" font-weight="900" text-anchor="middle" fill="${INK}">ver·bo</text>
+      <text x="100" y="-62" font-size="15" font-weight="700" text-anchor="middle" fill="#7b3fe4">substantivo masculino</text>
+      ${['palavra que indica','ação, estado','ou fenômeno.'].map((l,i)=>`<text x="100" y="${-24+i*26}" font-size="18" font-weight="600" text-anchor="middle" fill="${INK}" opacity="${clamp((t-2.0-i*0.3)/0.2)}">${l}</text>`).join('')}
+    </g>
+  </g>`;
+  // setinhas apontando "palavra" dentro da definição
+  if(t>2.6){const k=eo((t-2.6)/0.4);
+    s+=`<path d="M${bx-100} ${by+90} q0 ${40*k} ${200*k} ${40*k}" stroke="#ff3d6e" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="10 9"/>
+        <text x="${bx}" y="${by-175}" font-size="24" font-weight="900" text-anchor="middle" fill="${INK}" opacity="${k}">“palavra” explica “palavra”!</text>`;}
+  s+=chao(740,'#e9fff0');
+  s+=tico(150,640+hop(t,10),1.0,{t,talk:talkAt(t,0.5,3.5),look:[0.6,-0.6],armB:-120+Math.sin(t*6)*10,armA:20});
+  s+=bia(400,650+hop(t+0.25,8),0.8,{t,look:[-0.5,-0.7],mood:t>2.6?'surpresa':'feliz'});
+  s+=legenda(W('No dicionário, palavra explica palavra',0.2,0.42),0,t);
+  return s;
+ },
+ // 3 — "cadeira" não é cadeira
+ (t)=>{
+  let s=fundo('#ffd1e0','#ff5c8a',t);
+  s+=chao(700,'#ffe8f0');
+  // palavra "cadeira" sobre o chão como se fosse um móvel
+  const wx=320;
+  s+=`<g transform="translate(${wx} 640)"><text x="0" y="0" font-size="66" font-weight="900" text-anchor="middle" fill="#fff" stroke="${INK}" stroke-width="7" paint-order="stroke">“cadeira”</text></g>`;
+  // contagem de letras
+  'cadeira'.split('').forEach((c,i)=>{
+    const k=back(clamp((t-0.3-i*0.12)/0.3));
+    s+=`<g transform="translate(${148+i*42} 470) scale(${k})"><circle r="18" fill="#ffd23f" stroke="${INK}" stroke-width="4"/><text y="7" font-size="20" font-weight="900" text-anchor="middle" fill="${INK}">${i+1}</text></g>`;});
+  // Tico tenta sentar e cai
+  let tx, ty, rot=0, mood='feliz', sq=0;
+  if(t<1.6){tx=lerp(80,wx,eio(t/1.6));ty=560+hop(t,10);}
+  else if(t<2.2){const k=(t-1.6)/0.6;tx=wx;ty=lerp(560,520,Math.sin(k*Math.PI))+k*30;sq=-0.2*Math.sin(k*Math.PI);}
+  else {const k=clamp((t-2.2)/0.5);tx=wx+k*120;ty=590+k*60;rot=lerp(0,95,back(k));mood='tonto';}
+  s+=tico(tx,ty,0.9,{t,rot,mood,squash:sq,walk:t<1.6?1:0,armA:t>1.6&&t<2.2?80:20,armB:t>1.6&&t<2.2?-80:-20});
+  if(t>2.4){const k=t-2.4;for(let i=0;i<3;i++){const a=t*4+i*2.1;s+=`<text x="${tx+40+Math.cos(a)*40}" y="${ty-20+Math.sin(a)*14}" font-size="26" text-anchor="middle">⭐</text>`;}}
+  s+=bia(95,300+Math.sin(t*2.4)*12,0.5,{t,look:[0.8,0.8],mood:t>2.3?'surpresa':'feliz',talk:talkAt(t,2.5,3.6)});
+  s+=bolha(330,200,410,110,'A palavra tem 7 letras…\nmas não dá pra sentar!',t-1.0,27,'br');
+  s+=legenda(W('“Cadeira” tem sete letras — mas ninguém senta nela',0.2,0.38),0,t);
+  return s;
+ },
+ // 4 — Poema que fala do poema
+ (t)=>{
+  let s=fundo('#fff4c2','#ffb703',t);
+  // folha pautada
+  s+=`<g transform="translate(270 360) rotate(-3)">
+    <rect x="-200" y="-200" width="400" height="400" rx="10" fill="#fffdf6" stroke="${INK}" stroke-width="7"/>
+    ${[...Array(9)].map((_,i)=>`<line x1="-200" y1="${-140+i*40}" x2="200" y2="${-140+i*40}" stroke="#9cc3ff" stroke-width="2"/>`).join('')}
+    <line x1="-150" y1="-200" x2="-150" y2="200" stroke="#ff5c5c" stroke-width="3"/>
+  </g>`;
+  const verso=['Escrevo um verso','só pra dizer','que escrevo um verso.'];
+  let px=0,py=0;
+  verso.forEach((l,i)=>{
+    const t0=0.3+i*1.0, k=clamp((t-t0)/0.9);
+    const n=Math.floor(l.length*k);
+    const yy=280+i*80;
+    s+=`<g transform="rotate(-3 270 360)"><text x="125" y="${yy}" font-size="28" font-weight="700" font-style="italic" fill="${INK}" font-family="DejaVu Serif">${esc(l.slice(0,n))}</text></g>`;
+    const wd=mw(l.slice(0,n),28,700,'DejaVu Serif');
+    if(k>0&&k<1){px=125+wd;py=yy;}
+    if(k>=1&&i===verso.length-1&&t>t0+0.9){px=125+mw(l,28,700,'DejaVu Serif');py=yy;}
+  });
+  if(!px){px=125;py=280;}
+  // Tico escreve (de cabeça para baixo, a ponta no papel)
+  s+=tico(px+24,py-44+Math.sin(t*20)*3,0.62,{t,rot:28,talk:0,look:[-0.4,0.7],armA:60,armB:-60});
+  s+=chao(760,'#fff6d6');
+  s+=bia(400,690+hop(t,8),0.75,{t,look:[-0.6,-0.6],talk:talkAt(t,3.0,3.9),mood:t>3?'esperta':'feliz'});
+  s+=legenda(W('Poema que fala do próprio poema: metalinguagem!',0.2,0.42),0,t);
+  return s;
+ },
+ // 5 — o verbo "correr" não corre
+ (t)=>{
+  let s=fundo('#d7c8ff','#7b3fe4',t,'#fff');
+  s+=chao(700,'#ece5ff');
+  // linhas de velocidade
+  for(let i=0;i<7;i++){const yy=420+i*36;const x=(((t*900)+i*170)%800)-130;s+=`<line x1="${x}" y1="${yy}" x2="${x+90}" y2="${yy}" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".6"/>`;}
+  // palavra parada, de braços cruzados
+  s+=`<g transform="translate(270 300) rotate(${Math.sin(t*2)*2})"><rect x="-150" y="-60" width="300" height="110" rx="24" fill="#fff" stroke="${INK}" stroke-width="7"/>
+    <text x="0" y="22" font-size="66" font-weight="900" text-anchor="middle" fill="${INK}">“correr”</text></g>`;
+  s+=`<text x="270" y="400" font-size="22" font-weight="900" text-anchor="middle" fill="#fff" opacity="${clamp((t-0.6)/0.3)}" letter-spacing="2">É UM VERBO… E FICA PARADO</text>`;
+  // Tico correndo pela cena, várias voltas
+  const lap=(t*0.9)%1;
+  const tx=lerp(-100,640,lap);
+  s+=tico(tx,600+hop(t*2,12),0.8,{t,walk:1,walkSpeed:10,armA:50*Math.sin(t*20),armB:-50*Math.sin(t*20),rot:10,look:[1,0]});
+  s+=bia(400,600,0.7,{t,look:[Math.cos(lap*Math.PI)*-1,0],mood:'esperta',talk:talkAt(t,1.2,3.4)});
+  s+=bolha(170,140,300,90,'Quem corre\né o Tico!',t-1.3,26,'br');
+  s+=legenda(W('“Correr” é um verbo. Mas a palavra não corre!',0.2,0.38),0,t);
+  return s;
+ },
+ // 6 — Quebra da quarta parede: o próprio vídeo
+ (t)=>{
+  const zoomOut=eio(clamp((t-0.3)/1.2));
+  let s=`<rect width="540" height="960" fill="#1d1a2b"/>`;
+  // o "vídeo dentro do vídeo"
+  const sc=lerp(1,0.66,zoomOut);
+  s+=`<g transform="translate(270 420) scale(${sc}) translate(-270 -480)">
+    ${fundo('#ffcf4a','#ff8a3d',t)}${raios(270,400,t,'#fff',.2)}${chao(720,'#ffe9a8')}
+    ${tico(170,620+hop(t,8),1.0,{t,look:[0.3,0.5+zoomOut*-0.2],mood:t>1.4?'surpresa':'feliz',talk:talkAt(t,2.2,3.8)})}
+    ${bia(380,630+hop(t+.25,8),0.95,{t,look:[0,0.3],mood:t>1.4?'surpresa':'feliz',arm:t>2.6?1:0})}
+    <rect x="0" y="0" width="540" height="960" fill="none" stroke="#fff" stroke-width="${10/sc}"/>
+  </g>`;
+  // interface de edição
+  const k=clamp((t-0.9)/0.4);
+  s+=`<g opacity="${k}">
+    <circle cx="70" cy="70" r="12" fill="#ff3d3d" opacity="${(Math.floor(t*2)%2)?1:.3}"/><text x="92" y="79" font-size="24" font-weight="900" fill="#fff" font-family="JetBrains Mono">REC</text>
+    <text x="470" y="79" font-size="22" font-weight="700" fill="#fff" text-anchor="end" font-family="JetBrains Mono">00:${String(24+Math.floor(t)).padStart(2,'0')}</text>
+    <rect x="40" y="770" width="460" height="12" rx="6" fill="#3a3553"/>
+    <rect x="40" y="770" width="${460*(24+t)/32}" height="12" rx="6" fill="#ffd23f"/>
+    ${[...Array(8)].map((_,i)=>`<rect x="${40+i*58}" y="${720}" width="52" height="38" rx="6" fill="${['#ffcf4a','#8fd3ff','#c6f5d2','#ffd1e0','#fff4c2','#d7c8ff','#555','#ff8a3d'][i]}" opacity="${i===6?1:.85}" stroke="${i===6?'#fff':'none'}" stroke-width="3"/>`).join('')}
+  </g>`;
+  s+=bolha(270,165,420,96,'Ei… a gente tá dentro\nde um vídeo sobre isso!',t-1.6,25,'bl');
+  s+=legenda(W('E este vídeo? Explica metalinguagem usando metalinguagem!',0.2,0.36),0,t,'#ffd23f',870);
+  return s;
+ },
+ // 7 — Final
+ (t)=>{
+  let s=fundo('#ffcf4a','#ff5c39',t)+raios(270,360,t,'#fff',.22);
+  s+=chao(700,'#ffe9a8');
+  s+=tico(160,600+hop(t,14),1.0,{t,armB:-150+Math.sin(t*14)*25,armA:20,talk:talkAt(t,0.3,1.8)});
+  s+=bia(380,600+hop(t+.25,14),0.95,{t,arm:1,talk:talkAt(t,1.8,3.2)});
+  const k=back(clamp((t-0.2)/0.5));
+  s+=`<g transform="translate(270 230) scale(${k}) rotate(-4)">
+    <rect x="-220" y="-92" width="440" height="184" rx="28" fill="#fff" stroke="${INK}" stroke-width="7"/>
+    <text x="0" y="-36" font-size="27" font-weight="900" text-anchor="middle" fill="${INK}">Pensou sobre a língua?</text>
+    <text x="0" y="6" font-size="27" font-weight="900" text-anchor="middle" fill="${INK}">Então você também</text>
+    <text x="0" y="56" font-size="38" font-weight="900" text-anchor="middle" fill="#ff3d6e">usou metalinguagem!</text>
+  </g>`;
+  // confete
+  for(let i=0;i<40;i++){const sx=(i*137)%540, sp=60+(i*53)%90; const yy=((t*sp+i*97)%1000)-40; const c=['#ff3d6e','#2f6bff','#21b573','#7b3fe4','#fff'][i%5];
+    s+=`<rect x="${sx+Math.sin(t*3+i)*20}" y="${yy}" width="10" height="16" fill="${c}" transform="rotate(${t*200+i*40} ${sx} ${yy})" opacity="${clamp(t/0.4)}"/>`;}
+  s+=legenda(W('Pensou sobre a língua? Isso também é metalinguagem!',0.2,0.36),0,t);
+  return s;
+ },
+];
+
+/* transição: cortina circular */
+function render(T){
+  const i=Math.min(cenas.length-1,Math.floor(T/SCENE));
+  const t=T-i*SCENE;
+  let s=cenas[i](t);
+  const tin=t<0.3?1-t/0.3:0, tout=(i<cenas.length-1&&t>SCENE-0.25)?(t-(SCENE-0.25))/0.25:0;
+  const c=Math.max(tin,tout);
+  if(c>0) s+=`<circle cx="270" cy="480" r="${700*eio(c)}" fill="${INK}"/>`;
+  if(T>TOTAL-0.5) s+=`<rect width="540" height="960" fill="${INK}" opacity="${clamp((T-(TOTAL-0.5))/0.5)}"/>`;
+  document.getElementById('svg').innerHTML=s;
+}
+window.render=render;
+const q=new URLSearchParams(location.search);
+if(q.has('t')) render(parseFloat(q.get('t')));
+else { const st=performance.now(); (function loop(){render(((performance.now()-st)/1000)%TOTAL);requestAnimationFrame(loop);})(); }
+</script>
+</body>
+</html>
