@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Capi — metalinguagem 3D</title>
+<style>
+  html,body{margin:0;background:#000;overflow:hidden}
+  #wrap{position:relative;width:540px;height:960px;overflow:hidden}
+  canvas{display:block;width:540px;height:960px}
+  #cap{position:absolute;left:0;right:0;top:96px;text-align:center;padding:0 26px;
+       font-family:"Inter","Inter Display",sans-serif;font-weight:900;font-size:31px;line-height:1.18;
+       color:#fff;letter-spacing:1.2px;
+       -webkit-text-stroke:8px #14121e;paint-order:stroke fill;
+       text-shadow:0 4px 0 rgba(0,0,0,.25)}
+  #cap b{color:#ffcc1a;font-weight:900}
+  #cap span{display:inline-block;transform-origin:50% 70%}
+</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="wrap"><canvas id="c"></canvas><div id="cap"></div></div>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+
+const Q = new URLSearchParams(location.search);
+const DPR = +(Q.get('dpr') || 2);
+const SHELLS = +(Q.get('shells') || 28);
+
+/* ---------- utilidades ---------- */
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const sm=t=>{t=clamp(t);return t*t*(3-2*t)};
+const eio=t=>{t=clamp(t);return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2};
+const eo=t=>1-Math.pow(1-clamp(t),3);
+const back=t=>{t=clamp(t);const c1=1.7,c3=c1+1;return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2)};
+let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647;return (seed-1)/2147483646};
+
+/* ---------- renderizador ---------- */
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(DPR);
+renderer.setSize(540,960,false);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.05;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+
+const scene=new THREE.Scene();
+const pmrem=new THREE.PMREMGenerator(renderer);
+scene.environment=pmrem.fromScene(new RoomEnvironment(),0.04).texture;
+scene.environmentIntensity=0.55;
+
+/* céu de fim de tarde (fundo) */
+{
+  const c=document.createElement('canvas');c.width=16;c.height=512;const g=c.getContext('2d');
+  const gr=g.createLinearGradient(0,0,0,512);
+  gr.addColorStop(0,'#6fa3d8');gr.addColorStop(.45,'#a9c7e2');gr.addColorStop(.7,'#f3d3a6');gr.addColorStop(1,'#f7b77a');
+  g.fillStyle=gr;g.fillRect(0,0,16,512);
+  const tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;scene.background=tx;
+}
+scene.fog=new THREE.Fog(0xf1cfa2,9,34);
+
+const camera=new THREE.PerspectiveCamera(32,540/960,0.1,100);
+
+/* luzes: sol dourado + céu + contraluz */
+const hemi=new THREE.HemisphereLight(0xcfe3ff,0x9a7350,0.9);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffe2b8,3.2);
+sun.position.set(4,7,5);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-4;sun.shadow.camera.right=4;sun.shadow.camera.top=5;sun.shadow.camera.bottom=-3;
+sun.shadow.radius=6;sun.shadow.bias=-0.0006;sun.shadow.normalBias=0.02;
+scene.add(sun);
+const rim=new THREE.DirectionalLight(0xffc98a,2.6);rim.position.set(-3,3,-5);scene.add(rim);
+const fill=new THREE.PointLight(0xfff0dd,6,10,2);fill.position.set(-1.5,1.6,3);scene.add(fill);
+
+/* ---------- texturas procedurais ---------- */
+function canvasTex(w,h,draw,srgb=true){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;}
+
+// calçamento de pedras (pé-de-moleque)
+function stones(g,w,h,mode){
+  g.fillStyle=mode==='c'?'#6b5d4f':'#222';g.fillRect(0,0,w,h);
+  seed=11;const cell=64;
+  for(let y=0;y<h;y+=cell*0.8)for(let x=-cell;x<w+cell;x+=cell){
+    const ox=x+((y/(cell*0.8))%2)*cell/2+(rnd()-.5)*14, oy=y+(rnd()-.5)*10;
+    const rw=cell*0.42+rnd()*6, rh=cell*0.34+rnd()*5;
+    for(const dx of [-w,0,w]){
+      const cx=ox+dx+cell/2, cy=oy+cell*0.4;
+      if(mode==='c'){
+        const v=110+rnd()*55|0, warm=rnd()*18|0;
+        const gr=g.createRadialGradient(cx-rw*.3,cy-rh*.4,2,cx,cy,rw*1.1);
+        gr.addColorStop(0,`rgb(${v+30+warm},${v+22},${v+12})`);gr.addColorStop(1,`rgb(${v-30+warm},${v-36},${v-44})`);
+        g.fillStyle=gr;
+      } else {
+        const gr=g.createRadialGradient(cx,cy-rh*.2,2,cx,cy,rw*1.05);
+        gr.addColorStop(0,'#fff');gr.addColorStop(.7,'#bbb');gr.addColorStop(1,'#333');g.fillStyle=gr;
+      }
+      g.beginPath();g.ellipse(cx,cy,rw,rh,(rnd()-.5)*.4,0,Math.PI*2);g.fill();
+    }
+  }
+}
+const groundMap=canvasTex(1024,1024,(g,w,h)=>stones(g,w,h,'c'));
+const groundBump=canvasTex(1024,1024,(g,w,h)=>stones(g,w,h,'b'),false);
+for(const t of[groundMap,groundBump]){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(7,7);}
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(60,60),new THREE.MeshStandardMaterial({map:groundMap,bumpMap:groundBump,bumpScale:2.5,roughness:.88}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+
+/* ---------- cenário: casarios coloridos, árvores, mureta ---------- */
+function casario(x,z,w,h,cor,rotY){
+  const g=new THREE.Group();
+  const win=canvasTex(256,256,(c)=>{c.fillStyle=cor;c.fillRect(0,0,256,256);
+    c.fillStyle='rgba(255,255,255,.9)';c.fillRect(0,0,256,14);c.fillRect(0,242,256,14);
+    for(let i=0;i<2;i++)for(let j=0;j<2;j++){const X=40+i*120,Y=50+j*110;c.fillStyle='#fff';c.fillRect(X-6,Y-6,68,92);c.fillStyle='#2f5d6b';c.fillRect(X,Y,56,80);c.fillStyle='rgba(255,255,255,.25)';c.fillRect(X+4,Y+4,22,72);}
+  });
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,1.5),new THREE.MeshStandardMaterial({map:win,roughness:.95}));
+  m.position.y=h/2;m.castShadow=m.receiveShadow=true;g.add(m);
+  const roof=new THREE.Mesh(new THREE.BoxGeometry(w+.3,.35,1.9),new THREE.MeshStandardMaterial({color:0xb4552d,roughness:.9}));
+  roof.position.y=h+.17;g.add(roof);
+  g.position.set(x,0,z);g.rotation.y=rotY||0;scene.add(g);
+}
+[['#f2c14e',-6,-12,4,4.5],['#e86a5c',-2,-13,3.6,5.2],['#5bb5a2',1.8,-12.5,3.8,4.2],['#7b8fd6',5.6,-12,3.6,5],['#f29e4c',9.2,-11,3.6,4.4],['#d96fa0',-9.6,-10.5,3.6,4.8]]
+  .forEach(([c,x,z,w,h])=>casario(x,z,w,h,c));
+
+function arvore(x,z,s){
+  const g=new THREE.Group();
+  const tronco=new THREE.Mesh(new THREE.CylinderGeometry(.12*s,.2*s,2*s,10),new THREE.MeshStandardMaterial({color:0x6a4a33,roughness:1}));
+  tronco.position.y=s;tronco.castShadow=true;g.add(tronco);
+  const folha=new THREE.MeshStandardMaterial({color:0x5c8f3a,roughness:.85});
+  for(let i=0;i<7;i++){const b=new THREE.Mesh(new THREE.IcosahedronGeometry((.7+rnd()*.4)*s,2),folha);
+    b.position.set((rnd()-.5)*1.4*s,(2.1+rnd()*1.1)*s,(rnd()-.5)*1.2*s);b.castShadow=true;g.add(b);}
+  g.position.set(x,0,z);scene.add(g);
+}
+seed=5;[[-4.5,-6,1.1],[4.8,-7,1.25],[-8,-8.5,1.3],[8.5,-5,1.1],[0.5,-9,1]].forEach(a=>arvore(...a));
+// mureta de pedra com flores
+{
+  const mur=new THREE.Mesh(new THREE.BoxGeometry(14,.6,.6),new THREE.MeshStandardMaterial({color:0xd9c4a3,roughness:.95}));
+  mur.position.set(0,.3,-4.2);mur.castShadow=mur.receiveShadow=true;scene.add(mur);
+  const cores=[0xff5c7a,0xffd23f,0xffffff,0xff8a3d];
+  seed=21;for(let i=0;i<40;i++){const f=new THREE.Mesh(new THREE.SphereGeometry(.09+rnd()*.06,10,8),new THREE.MeshStandardMaterial({color:cores[i%4],roughness:.6}));
+    f.position.set(-6.8+i*.35+rnd()*.1,.68+rnd()*.12,-4.2+(rnd()-.5)*.3);scene.add(f);}
+  seed=22;for(let i=0;i<30;i++){const f=new THREE.Mesh(new THREE.IcosahedronGeometry(.18+rnd()*.1,1),new THREE.MeshStandardMaterial({color:0x4f8a35,roughness:.9}));
+    f.position.set(-6.8+i*.47,.62,-4.2+(rnd()-.5)*.25);scene.add(f);}
+}
+// partículas de poeira dourada no ar
+const dust=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xfff1c9,size:.035,transparent:true,opacity:.7,depthWrite:false}));
+{const p=[];seed=9;for(let i=0;i<220;i++)p.push((rnd()-.5)*8,rnd()*4,(rnd()-.5)*6);dust.geometry.setAttribute('position',new THREE.Float32BufferAttribute(p,3));}
+scene.add(dust);
+
+/* ---------- PELO: camadas (shells) ---------- */
+const furParts=[];
+function furMaterial(color,tip,h,len,density,isBase){
+  const m=new THREE.MeshStandardMaterial({color,roughness:.92,metalness:0});
+  m.userData.u={uH:{value:h},uLen:{value:len},uDen:{value:density},uTip:{value:new THREE.Color(tip)},uGrav:{value:new THREE.Vector3(0,-1,0)}};
+  m.onBeforeCompile=sh=>{
+    Object.assign(sh.uniforms,m.userData.u);
+    sh.vertexShader=sh.vertexShader
+      .replace('#include <common>','#include <common>\nuniform float uH;uniform float uLen;uniform vec3 uGrav;varying vec2 vFU;varying float vH;')
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        vFU=uv; vH=uH;
+        transformed += normalize(objectNormal)*uH*uLen;
+        transformed += (inverse(mat3(modelMatrix))*uGrav)*uH*uH*uLen*0.6;`);
+    sh.fragmentShader=sh.fragmentShader
+      .replace('#include <common>','#include <common>\nuniform float uH;uniform vec2 uDen;uniform vec3 uTip;varying vec2 vFU;varying float vH;\nfloat hsh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}')
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        {
+          vec2 st=vFU*uDen; vec2 cell=floor(st); vec2 f=fract(st)-0.5;
+          float r=hsh(cell); vec2 jit=vec2(hsh(cell+3.1),hsh(cell+7.7))-0.5;
+          float d=length(f-jit*0.35);
+          if(uH>0.001){ if(r<uH*0.75 || d>0.62*(1.0-uH*0.9)) discard; }
+          float ao=mix(0.55,1.0,pow(uH,0.6));
+          diffuseColor.rgb=mix(diffuseColor.rgb,uTip,smoothstep(0.55,1.0,uH))*ao*mix(0.9,1.08,r);
+        }`);
+  };
+  m.customProgramCacheKey=()=>'fur';
+  return m;
+}
+/* cria a malha base + camadas de pelo sobre uma geometria */
+function furry(geo,opt){
+  const g=new THREE.Group();
+  const base=new THREE.Mesh(geo,furMaterial(opt.color,opt.tip,0,opt.len,opt.den,true));
+  base.castShadow=true;base.receiveShadow=true;g.add(base);
+  const n=opt.shells??SHELLS;
+  for(let i=1;i<=n;i++){
+    const mesh=new THREE.Mesh(geo,furMaterial(opt.color,opt.tip,i/n,opt.len,opt.den,false));
+    mesh.receiveShadow=true;g.add(mesh);
+  }
+  furParts.push(g);return g;
+}
+const den=(a,b)=>new THREE.Vector2(a,b);
+
+/* ---------- PERSONAGEM: Capi, a capivara ---------- */
+const FUR=0x9b6a43, TIP=0xd9a877, DARK=0x5b3a24;
+const capi=new THREE.Group();scene.add(capi);
+const hips=new THREE.Group();capi.add(hips);
+// corpo
+const bodyG=new THREE.SphereGeometry(.5,56,40);bodyG.scale(1,1.05,.92);
+const body=furry(bodyG,{color:FUR,tip:TIP,len:.032,den:den(420,260)});body.position.y=.62;hips.add(body);
+// barriguinha mais clara
+const bellyG=new THREE.SphereGeometry(.36,40,30);bellyG.scale(.9,1.05,.55);
+const belly=furry(bellyG,{color:0xb98559,tip:0xf0c99a,len:.025,den:den(380,240),shells:Math.round(SHELLS*.7)});belly.position.set(0,.58,.27);hips.add(belly);
+// cachecol verde e amarelo
+const scarfMat=new THREE.MeshStandardMaterial({roughness:.8,map:canvasTex(256,64,(g)=>{for(let i=0;i<16;i++){g.fillStyle=i%2?'#1f9d55':'#ffcc1a';g.fillRect(i*16,0,16,64);}g.fillStyle='rgba(255,255,255,.12)';for(let y=0;y<64;y+=4)g.fillRect(0,y,256,1);})});
+scarfMat.map.wrapS=THREE.RepeatWrapping;scarfMat.map.repeat.set(3,1);
+const scarf=new THREE.Mesh(new THREE.TorusGeometry(.36,.1,20,60),scarfMat);scarf.rotation.x=Math.PI/2;scarf.position.y=1.08;scarf.scale.set(1,.95,1);scarf.castShadow=true;hips.add(scarf);
+const scarfEnd=new THREE.Mesh(new THREE.CapsuleGeometry(.09,.32,8,16),scarfMat);scarfEnd.position.set(.2,.9,.33);scarfEnd.rotation.z=.25;scarfEnd.castShadow=true;hips.add(scarfEnd);
+// cabeça (grupo para olhar / falar)
+const neck=new THREE.Group();neck.position.y=1.12;hips.add(neck);
+const head=new THREE.Group();neck.add(head);
+const skullG=new THREE.SphereGeometry(.6,64,48);skullG.scale(1.05,.92,.95);
+const skull=furry(skullG,{color:FUR,tip:TIP,len:.03,den:den(460,260)});skull.position.set(0,.5,0);head.add(skull);
+// focinho largo de capivara
+const snoutG=new THREE.SphereGeometry(.36,48,36);snoutG.scale(1.08,.74,1.0);
+const snout=furry(snoutG,{color:0x8a5c38,tip:0xc79466,len:.018,den:den(420,240),shells:Math.round(SHELLS*.6)});snout.position.set(0,.3,.42);head.add(snout);
+// nariz
+const noseMat=new THREE.MeshPhysicalMaterial({color:0x3a2318,roughness:.5,clearcoat:.3,clearcoatRoughness:.5});
+const nose=new THREE.Mesh(new THREE.SphereGeometry(.17,32,24),noseMat);nose.scale.set(.95,.42,.45);nose.position.set(0,.43,.75);head.add(nose);
+for(const s of[-1,1]){const n=new THREE.Mesh(new THREE.SphereGeometry(.045,16,12),new THREE.MeshBasicMaterial({color:0x0a0505}));n.scale.set(.9,.45,.4);n.position.set(s*.06,.415,.815);head.add(n);}
+// boca + dentinhos
+const mouth=new THREE.Group();mouth.position.set(0,.18,.79);head.add(mouth);
+const mouthIn=new THREE.Mesh(new THREE.SphereGeometry(.1,24,16),new THREE.MeshStandardMaterial({color:0x5a1e22,roughness:.6}));mouthIn.scale.set(.9,.35,.3);mouth.add(mouthIn);
+const teeth=new THREE.Mesh(new THREE.BoxGeometry(.08,.05,.02,2,2,1),new THREE.MeshPhysicalMaterial({color:0xfff6e6,roughness:.3,clearcoat:.5}));teeth.position.set(0,.03,.04);mouth.add(teeth);
+// orelhas
+for(const s of[-1,1]){
+  const eg=new THREE.SphereGeometry(.13,28,20);eg.scale(1,1.05,.55);
+  const ear=furry(eg,{color:DARK,tip:0x8a5c38,len:.015,den:den(260,160),shells:Math.round(SHELLS*.5)});
+  ear.position.set(s*.42,.95,-.1);ear.rotation.set(-.2,s*.4,s*-.3);head.add(ear);
+  const inner=new THREE.Mesh(new THREE.SphereGeometry(.08,20,14),new THREE.MeshStandardMaterial({color:0xc98c8a,roughness:.7}));inner.scale.set(1,1.05,.3);inner.position.set(s*.425,.94,-.055);inner.rotation.set(-.2,s*.4,s*-.3);head.add(inner);
+}
+// olhos (grandes, brilhantes)
+const eyeTex=canvasTex(512,256,(g)=>{g.fillStyle='#fbf6ef';g.fillRect(0,0,512,256);
+  const cx=128,cy=128;const gr=g.createRadialGradient(cx,cy,8,cx,cy,62);
+  gr.addColorStop(0,'#1a0d06');gr.addColorStop(.28,'#1a0d06');gr.addColorStop(.32,'#6b3b17');gr.addColorStop(.75,'#a8682e');gr.addColorStop(.92,'#3a1d0b');gr.addColorStop(1,'#fbf6ef');
+  g.fillStyle=gr;g.beginPath();g.ellipse(cx,cy,64,64,0,0,Math.PI*2);g.fill();
+  g.fillStyle='rgba(255,255,255,.95)';g.beginPath();g.ellipse(cx-18,cy-20,10,12,0,0,Math.PI*2);g.fill();
+});
+const eyes=[];
+for(const s of[-1,1]){
+  const eg=new THREE.Group();eg.position.set(s*.22,.66,.44);head.add(eg);
+  const ball=new THREE.Mesh(new THREE.SphereGeometry(.15,40,30),new THREE.MeshPhysicalMaterial({map:eyeTex,roughness:.08,clearcoat:1,clearcoatRoughness:.02}));
+  eg.add(ball);
+  // pálpebra (cobre de cima para baixo)
+  const lidG=new THREE.SphereGeometry(.158,32,20,0,Math.PI*2,0,Math.PI/2);
+  const lid=new THREE.Mesh(lidG,new THREE.MeshStandardMaterial({color:0x8f603c,roughness:.9}));
+  const lidPivot=new THREE.Group();lidPivot.add(lid);eg.add(lidPivot);
+  // sobrancelha
+  const brow=new THREE.Mesh(new THREE.CapsuleGeometry(.025,.11,6,12),new THREE.MeshStandardMaterial({color:0x3a2416,roughness:.9}));
+  brow.rotation.z=Math.PI/2;brow.position.set(s*.22,.9,.5);head.add(brow);
+  eyes.push({eg,ball,lidPivot,brow,s});
+}
+// óculos redondos dourados
+{
+  const gold=new THREE.MeshStandardMaterial({color:0xd9a441,metalness:1,roughness:.25});
+  const glass=new THREE.MeshPhysicalMaterial({color:0xffffff,transmission:0,transparent:true,opacity:.12,roughness:0,clearcoat:1});
+  for(const s of[-1,1]){const r=new THREE.Mesh(new THREE.TorusGeometry(.18,.012,12,48),gold);r.position.set(s*.22,.66,.62);head.add(r);
+    const l=new THREE.Mesh(new THREE.CircleGeometry(.16,40),glass);l.position.set(s*.22,.66,.622);head.add(l);
+    const haste=new THREE.Mesh(new THREE.CylinderGeometry(.01,.01,.5,8),gold);haste.rotation.x=Math.PI/2;haste.position.set(s*.4,.68,.38);head.add(haste);}
+  const ponte=new THREE.Mesh(new THREE.TorusGeometry(.05,.012,8,20,Math.PI),gold);ponte.position.set(0,.68,.64);head.add(ponte);
+}
+// braços
+const arms=[];
+for(const s of[-1,1]){
+  const sh=new THREE.Group();sh.position.set(s*.42,.86,.06);hips.add(sh);
+  const ag=new THREE.CapsuleGeometry(.1,.24,10,24);ag.translate(0,-.17,0);
+  const arm=furry(ag,{color:FUR,tip:TIP,len:.022,den:den(240,200),shells:Math.round(SHELLS*.7)});sh.add(arm);
+  const hand=new THREE.Mesh(new THREE.SphereGeometry(.085,24,16),new THREE.MeshStandardMaterial({color:0x4a2f1e,roughness:.7}));hand.position.y=-.36;hand.scale.set(1,.85,1);sh.add(hand);
+  arms.push({sh,s});
+}
+// pés
+for(const s of[-1,1]){const f=new THREE.Mesh(new THREE.SphereGeometry(.16,28,18),new THREE.MeshStandardMaterial({color:0x4a2f1e,roughness:.7}));f.scale.set(1,.5,1.4);f.position.set(s*.24,.07,.14);f.castShadow=true;capi.add(f);}
+
+/* ---------- objetos de cena ---------- */
+// livro: DICIONÁRIO (capa) e páginas com verbete
+const capaTex=canvasTex(512,700,(g,w,h)=>{g.fillStyle='#1d4fa8';g.fillRect(0,0,w,h);g.strokeStyle='#e8c25a';g.lineWidth=14;g.strokeRect(30,30,w-60,h-60);
+  g.fillStyle='#ffd65a';g.font='900 74px Inter';g.textAlign='center';g.fillText('DICIO-',w/2,290);g.fillText('NÁRIO',w/2,370);
+  g.font='700 34px Inter';g.fillStyle='#fff';g.fillText('da língua',w/2,450);g.fillText('portuguesa',w/2,492);});
+const paginaTex=canvasTex(1024,700,(g,w,h)=>{g.fillStyle='#fbf3e2';g.fillRect(0,0,w,h);
+  const gr=g.createLinearGradient(w/2-40,0,w/2+40,0);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(.5,'rgba(90,60,30,.35)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(w/2-40,0,80,h);
+  g.fillStyle='#222';g.textAlign='left';
+  g.font='900 70px Inter';g.fillText('pa·la·vra',50,150);
+  g.font='italic 600 34px DejaVu Serif';g.fillStyle='#1d4fa8';g.fillText('subst. feminino',52,205);
+  g.font='600 38px DejaVu Serif';g.fillStyle='#2a2a2a';
+  ['Unidade da língua','que tem som e','significado.'].forEach((l,i)=>g.fillText(l,52,290+i*52));
+  g.font='900 70px Inter';g.fillStyle='#222';g.fillText('ver·bo',560,150);
+  g.font='italic 600 34px DejaVu Serif';g.fillStyle='#1d4fa8';g.fillText('subst. masculino',562,205);
+  g.font='600 38px DejaVu Serif';g.fillStyle='#2a2a2a';
+  ['Palavra que indica','ação ou estado.'].forEach((l,i)=>g.fillText(l,562,290+i*52));
+  g.fillStyle='#c0392b';g.font='900 40px Inter';g.fillText('“palavra” → palavra!',60,560);
+});
+const book=new THREE.Group();
+{
+  const W=.5,H=.68,T=.1;
+  const coverMat=new THREE.MeshStandardMaterial({map:capaTex,roughness:.55});
+  const sideMat=new THREE.MeshStandardMaterial({color:0x183f86,roughness:.6});
+  const pagesMat=new THREE.MeshStandardMaterial({color:0xf3e7cc,roughness:.9});
+  const inner=new THREE.Group();book.add(inner);
+  const left=new THREE.Group(), right=new THREE.Group();inner.add(left,right);
+  const mkPage=(off)=>{const t=paginaTex.clone();t.needsUpdate=true;t.repeat.set(.5,1);t.offset.set(off,0);return new THREE.MeshStandardMaterial({map:t,roughness:.85});};
+  // metade esquerda (fixa)
+  const lc=new THREE.Mesh(new THREE.BoxGeometry(W,H,.02),sideMat);lc.position.set(-W/2,0,-.01);lc.castShadow=true;left.add(lc);
+  const lp=new THREE.Mesh(new THREE.BoxGeometry(W-.03,H-.03,T*.4),pagesMat);lp.position.set(-W/2+.01,0,T*.2);left.add(lp);
+  const lpg=new THREE.Mesh(new THREE.PlaneGeometry(W-.03,H-.03),mkPage(0));lpg.position.set(-W/2+.01,0,T*.4+.002);left.add(lpg);
+  // metade direita (gira na lombada; fechada, a capa fica de frente)
+  const rc=new THREE.Mesh(new THREE.BoxGeometry(W,H,.02),[sideMat,sideMat,sideMat,sideMat,sideMat,coverMat]);rc.position.set(W/2,0,-.01);rc.castShadow=true;right.add(rc);
+  const rp=new THREE.Mesh(new THREE.BoxGeometry(W-.03,H-.03,T*.4),pagesMat);rp.position.set(W/2-.01,0,T*.2);right.add(rp);
+  const rpg=new THREE.Mesh(new THREE.PlaneGeometry(W-.03,H-.03),mkPage(.5));rpg.position.set(W/2-.01,0,T*.4+.002);right.add(rpg);
+  right.position.z=T*.82;
+  book.userData={inner,left,right,W,T};
+}
+scene.add(book);
+
+// palavra 3D "cadeira"
+let palavra=null;
+new FontLoader().load('./node_modules/three/examples/fonts/helvetiker_bold.typeface.json',f=>{
+  const tg=new TextGeometry('cadeira',{font:f,size:.3,depth:.14,curveSegments:10,bevelEnabled:true,bevelThickness:.04,bevelSize:.025,bevelSegments:5});
+  tg.computeBoundingBox();const bb=tg.boundingBox;tg.translate(-(bb.max.x+bb.min.x)/2,0,-(bb.max.z+bb.min.z)/2);
+  palavra=new THREE.Mesh(tg,new THREE.MeshPhysicalMaterial({color:0xff4f7b,roughness:.25,clearcoat:1,clearcoatRoughness:.1}));
+  palavra.castShadow=true;palavra.receiveShadow=true;scene.add(palavra);palavra.visible=false;
+  window.__ready=true;
+});
+
+/* confete */
+const confetes=[];{seed=33;const cs=[0xff4f7b,0xffcc1a,0x1f9d55,0x3d7dff,0xffffff];
+  for(let i=0;i<90;i++){const m=new THREE.Mesh(new THREE.PlaneGeometry(.06,.1),new THREE.MeshStandardMaterial({color:cs[i%5],side:THREE.DoubleSide,roughness:.5}));
+    m.userData={x:(rnd()-.5)*3.2,z:(rnd()-.2)*2,sp:.6+rnd()*.8,ph:rnd()*10,y0:rnd()*3};m.visible=false;scene.add(m);confetes.push(m);}}
+
+/* ---------- pós-processamento: profundidade de campo ---------- */
+const composer=new EffectComposer(renderer);
+composer.setPixelRatio(DPR);composer.setSize(540,960);
+composer.addPass(new RenderPass(scene,camera));
+const bokeh=new BokehPass(scene,camera,{focus:5,aperture:0.006,maxblur:0.012});
+composer.addPass(bokeh);
+composer.addPass(new OutputPass());
+
+/* ---------- roteiro ---------- */
+const S=4.5;
+const ROTEIRO=[
+  ['Sabe o que é','<b>metalinguagem?</b>'],
+  ['É a língua falando','<b>dela mesma.</b>'],
+  ['No dicionário, a palavra','explica a <b>palavra.</b>'],
+  ['“Cadeira” tem 7 letras…','mas ninguém <b>senta nela.</b>'],
+  ['E este vídeo? Explica metalinguagem','<b>usando metalinguagem!</b>'],
+  ['Pensou sobre a língua?','Isso também é <b>metalinguagem.</b>'],
+];
+const TOTAL=ROTEIRO.length*S;
+const capEl=document.getElementById('cap');
+function legenda(i,t){
+  const [a,b]=ROTEIRO[i];
+  // palavras entram uma a uma com "pop"
+  const tokens=(a+' <br> '+b).split(' ');
+  let k=0,html='';
+  tokens.forEach(tok=>{
+    if(tok==='<br>'){html+='<br>';return;}
+    const t0=.15+k*.13;k++;
+    const p=clamp((t-t0)/.22);
+    const sc=p<=0?0:back(p);
+    html+=`<span style="transform:scale(${sc.toFixed(3)});opacity:${p>0?1:0}">${tok}</span> `;
+  });
+  capEl.innerHTML=html;
+}
+
+/* fala: abre a boca em sílabas */
+const fala=(t,a,b)=>(t>a&&t<b)?Math.max(0,Math.sin((t-a)*17))*(0.55+0.45*Math.sin(t*4.3)):0;
+const pisca=(t,off)=>{const p=(t+off)%3.3;return p<.16?Math.sin(p/.16*Math.PI):0;};
+
+function pose(T){
+  const i=Math.min(ROTEIRO.length-1,Math.floor(T/S)), t=T-i*S;
+  legenda(i,t);
+  // valores padrão
+  let P={x:0,y:0,z:0,ry:0,lean:0,headY:0,headX:0,headZ:0,talk:0,lidOpen:.62,browY:0,browR:0,
+         armL:[.15,0,-.2],armR:[.15,0,.2],book:0,bookOpen:0,squash:0,word:null,confete:false,
+         cam:[0,1.25,5.4],look:[0,1.05,0],fov:32,focus:5};
+  const breath=Math.sin(T*2.2)*.012;
+  if(i===0){ // aceno e pergunta
+    P.cam=[lerp(.5,0,eio(t/S)),1.4,lerp(6.8,6.0,eio(t/S))];P.look=[0,1.15,0];P.focus=6.3;
+    P.headZ=Math.sin(t*2)*.08; P.headX=-.05;
+    const wave=t>.4?Math.sin(t*11)*.35:0;
+    P.armR=[-.2,0,2.5+wave]; P.talk=fala(t,.5,3.6); P.lidOpen=t>2.6?.85:.62; P.browY=t>2.6?.03:0;
+    P.ry=Math.sin(t*1.3)*.08;
+  } else if(i===1){ // segura o livro fechado
+    P.cam=[lerp(-.3,.2,eio(t/S)),1.35,lerp(5.2,4.8,eio(t/S))];P.look=[0,1.1,0];P.focus=5;
+    P.book=1; P.armL=[-1.2,0,.5]; P.armR=[-1.2,0,-.5];
+    P.headX=t<2?.28:lerp(.28,-.05,eio((t-2)/.6)); P.talk=fala(t,2.2,4.2);
+    P.lidOpen=t<2?.45:.7; P.browR=t>2.2?.15:0; P.ry=.12;
+  } else if(i===2){ // livro aberto, close
+    P.cam=[.1,1.35,lerp(4.6,4.2,eio(t/S))]; P.look=[0,1.05,0]; P.fov=30; P.focus=4.1;
+    P.book=1; P.bookOpen=eo(t/.8); P.armL=[-1.25,0,.75]; P.armR=[-1.25,0,-.75];
+    P.headX=.4; P.headY=Math.sin(t*1.6)*.12; P.lidOpen=.5;
+    if(t>2.6){P.headX=lerp(.32,-.08,eio((t-2.6)/.5));P.lidOpen=.9;P.browY=.04;P.talk=fala(t,2.9,4.3);}
+  } else if(i===3){ // palavra "cadeira" cai; Capi tenta sentar e cai
+    P.cam=[lerp(.3,.1,eio(t/S)),1.45,7.4]; P.look=[0,1.0,0]; P.focus=7.4;
+    const k0=clamp(t/.7), drop=eo(k0), bw=Math.abs(Math.sin(k0*Math.PI*2))*(1-k0)*.35;
+    P.word={x:.3,y:lerp(4,0,drop)+bw,z:-.55,rx:0,rz:0};
+    P.headY=.5; P.lidOpen=.9; P.browY=.04;
+    if(t<.9){P.x=-.75;P.ry=.25;P.headY=.55;}
+    else if(t<1.9){const k=(t-.9)/1;P.x=lerp(-.75,.3,eio(k));P.ry=lerp(.25,1.4,sm(k*2))*(1-sm((k-.6)*2.5))+0;P.headY=lerp(.55,0,k);P.y=Math.abs(Math.sin(k*Math.PI*4))*.05;}
+    else if(t<2.5){const k=(t-1.9)/.6;P.x=.3;P.ry=0;P.headY=0;P.y=-.18*sm(k);P.squash=.1*sm(k);P.lean=.12*sm(k);
+      P.armL=[0,0,-1.1*sm(k)];P.armR=[0,0,1.1*sm(k)];P.headX=-.05;P.browR=.1;P.lidOpen=.5;}
+    else {const k=clamp((t-2.5)/.35);P.x=.3;P.ry=0;P.y=lerp(-.18,-.36,eo(k));P.lean=lerp(.12,-.18,eo(k));P.squash=lerp(.1,.05,k);
+      P.word.rx=-eo(k)*1.5;P.word.z=-.55-eo(k)*.25;
+      P.armL=[-.5,0,-1.9];P.armR=[-.5,0,1.9];P.lidOpen=1;P.browY=.06;P.browR=-.2;P.headX=-.12;P.headY=Math.sin(t*3)*.15;
+      P.talk=t>3.1?.55+.45*Math.sin(t*9):0;}
+  } else if(i===4){ // olha para a câmera e aponta
+    P.cam=[0,1.7,lerp(5.6,4.4,eio(t/1.2))]; P.look=[0,1.5,0]; P.fov=30; P.focus=lerp(5.4,4.2,eio(t/1.2));
+    P.lean=lerp(0,.12,eio(t/1.2)); P.lidOpen=t<1?.62:1; P.browY=t>1?.05:0; P.browR=t>1.6?.18:0;
+    P.armR=[-1.4,-.3,-.3+Math.sin(t*6)*.05]; P.talk=fala(t,.6,4.2); P.headZ=Math.sin(t*3)*.06;
+  } else { // comemora
+    P.cam=[0,1.4,lerp(6,6.8,eio(t/S))];P.look=[0,1.2,0];P.focus=6.2;
+    const hop=Math.abs(Math.sin(t*Math.PI*1.6)); P.y=hop*.28; P.squash=(1-hop)*.09-.03;
+    P.armL=[-.2,0,-2.6-Math.sin(t*10)*.2]; P.armR=[-.2,0,2.6+Math.sin(t*10)*.2];
+    P.lidOpen=.95; P.browY=.04; P.talk=fala(t,.3,3.8); P.confete=true; P.headX=-.1;
+  }
+  return {P,i,t,breath};
+}
+
+function render(T){
+  const {P,i,t,breath}=pose(T);
+  capi.position.set(P.x,P.y,P.z); capi.rotation.y=P.ry; capi.rotation.x=P.lean;
+  hips.scale.set(1+P.squash+breath*.5,1-P.squash+breath,1+P.squash+breath*.5);
+  neck.rotation.set(P.headX,P.headY,P.headZ);
+  head.position.y=Math.sin(T*2.2+1)*.008;
+  mouth.scale.set(1,lerp(.12,1.3,P.talk),1); mouth.position.y=.18-P.talk*.025;
+  teeth.position.y=.025+P.talk*.01; teeth.visible=P.talk>.15;
+  eyes.forEach((e,k)=>{
+    const open=P.lidOpen*(1-pisca(T,k*.03));
+    e.lidPivot.rotation.x=lerp(-1.95,-.15,1-open)-.0; // aberta: pálpebra recolhida
+    e.brow.position.y=.9+P.browY; e.brow.rotation.z=Math.PI/2+e.s*P.browR;
+  });
+  arms[0].sh.rotation.set(P.armL[0],P.armL[1],P.armL[2]);
+  arms[1].sh.rotation.set(P.armR[0],P.armR[1],P.armR[2]);
+  // livro nas mãos
+  const B=book.userData;
+  book.visible=!!P.book;
+  if(P.book){
+    capi.updateMatrixWorld();
+    const w=new THREE.Vector3(0,lerp(.78,.56,P.bookOpen),lerp(.62,.72,P.bookOpen));capi.localToWorld(w);
+    book.position.copy(w);book.rotation.set(-.3,capi.rotation.y,0);
+    const o=P.bookOpen;
+    // fechado: a metade direita dobrada por cima (capa de frente); aberto: duas páginas
+    B.right.rotation.y=lerp(-Math.PI,-.12,o);
+    B.right.position.z=lerp(B.T*.82,0,o);
+    B.left.rotation.y=lerp(0,.12,o);
+    B.inner.position.x=lerp(B.W/2,0,o);
+    book.scale.setScalar(lerp(.9,1.0,o));
+  }
+  if(palavra){palavra.visible=!!P.word;if(P.word){palavra.position.set(P.word.x,P.word.y,P.word.z??.15);palavra.rotation.set(P.word.rx||0,0,P.word.rz||0);}}
+  confetes.forEach(m=>{m.visible=P.confete;if(P.confete){const u=m.userData;const y=3.2-((t*u.sp+u.y0)%3.4);m.position.set(u.x+Math.sin(t*2+u.ph)*.2,y,u.z);m.rotation.set(t*3+u.ph,t*2,u.ph);}});
+  dust.rotation.y=T*.02;dust.position.y=Math.sin(T*.5)*.1;
+  // câmera
+  camera.position.set(...P.cam); camera.fov=P.fov; camera.updateProjectionMatrix(); camera.lookAt(...P.look);
+  bokeh.uniforms.focus.value=P.focus;
+  // pelo: "gravidade" acompanha a cabeça/corpo (balança um pouquinho)
+  furParts.forEach(g=>g.children.forEach(m=>{const u=m.material.userData.u;u.uGrav.value.set(Math.sin(T*3)*.25,-1,0);}));
+  composer.render();
+  // transição: fade curto entre cenas
+  const fadeIn=t<.18?1-t/.18:0, fadeOut=(i<ROTEIRO.length-1&&t>S-.12)?(t-(S-.12))/.12:0;
+  const end=T>TOTAL-.6?(T-(TOTAL-.6))/.6:0;
+  document.getElementById('wrap').style.filter=`brightness(${1-Math.max(fadeIn,fadeOut,end)*0.95})`;
+}
+window.render=render; window.TOTAL=TOTAL;
+if(Q.has('t')){const go=()=>window.__ready?render(+Q.get('t')):setTimeout(go,50);go();}
+</script>
+</body>
+</html>
