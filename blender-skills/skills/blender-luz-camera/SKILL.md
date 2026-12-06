@@ -11,7 +11,7 @@ Leia `blender-atelie` primeiro.
 
 ```python
 a.chao_infinito(cor=(0.85, 0.85, 0.83))   # fundo que vira curva: sem linha do horizonte
-a.luz_tres_pontos(alvo=(0, 0, 0.05), distancia=1.5)   # força automática: 50 × 1,5² ≈ 110 W
+a.luz_tres_pontos(alvo=(0, 0, 0.05), distancia=1.5)   # força automática: 15 × 1,5² ≈ 34 W
 a.ceu((0.02, 0.02, 0.025), forca=0.5)
 a.enquadrar(direcao=(1, -1.3, 0.7), lente=85, objs=[produto])
 ```
@@ -22,7 +22,7 @@ e o objeto vira um pontinho. O mesmo vale para `a.girar_360(objs=[...])`.
 ## Força da luz depende do tamanho da cena
 
 A energia da luz de área cai com a distância ao quadrado. Regra de partida (é o que `luz_tres_pontos`
-usa quando não recebe `forca`): `forca ≈ 50 × distancia²` (produto pequeno a 1,5 m → ~110 W; sala a 5 m → ~1250 W).
+usa quando não recebe `forca`): `forca ≈ 15 × distancia²` (produto pequeno a 1,5 m → ~34 W; sala a 5 m → ~375 W; medido no Blender 4.2).
 Olhe o rascunho: escuro → dobre; estourado (branco sem detalhe) → divida por dois.
 
 ## Câmera

@@ -245,10 +245,10 @@ def luz(tipo="AREA", local=(4, -4, 5), alvo=(0, 0, 0), forca=500, cor=(1, 1, 1),
 
 def luz_tres_pontos(alvo=(0, 0, 0), distancia=5, forca=None):
     """Principal (forte, quente), preenchimento (fraca, fria) e contra-luz (recorta a silhueta).
-    Sem `forca`, usa a regra de partida 50 × distancia² (a luz cai com o quadrado da distância)."""
+    Sem `forca`, usa a regra de partida 15 × distancia² (a luz cai com o quadrado da distância)."""
     x, y, z = alvo
     d = distancia
-    forca = forca or 50 * d * d
+    forca = forca or 15 * d * d
     return [
         luz("AREA", (x + d * .8, y - d * .8, z + d * .9), alvo, forca, (1, .95, .88), d * .5, "Principal"),
         luz("AREA", (x - d, y - d * .5, z + d * .4), alvo, forca * .35, (.85, .9, 1), d * .7, "Preenchimento"),
@@ -292,14 +292,39 @@ def caixa_da_cena(objs=None):
 
 
 def enquadrar(direcao=(1, -1, 0.6), lente=50, folga=1.15, objs=None):
-    """Cria (ou move) a câmera para caber tudo na imagem, olhando de `direcao`."""
+    """Cria (ou move) a câmera para caber tudo na imagem, olhando de `direcao`.
+    Mede onde os cantos dos objetos caem na imagem e ajusta a distância até ocupar 1/folga do quadro."""
+    from bpy_extras.object_utils import world_to_camera_view
+    cena = bpy.context.scene
+    objs = objs or [o for o in cena.objects
+                    if o.type in {"MESH", "CURVE", "FONT", "SURFACE", "META"} and not o.hide_render]
     centro, raio = caixa_da_cena(objs)
-    cam = bpy.context.scene.camera or camera(lente=lente)
+    cam = cena.camera or camera(lente=lente)
     cam.data.lens = lente
     fov = min(cam.data.angle_x, cam.data.angle_y)
+    d = Vector(direcao).normalized()
     dist = raio * folga / math.sin(fov / 2)
-    cam.location = centro + Vector(direcao).normalized() * dist
-    _mirar(cam, centro)
+    cantos = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
+    for _ in range(4):
+        cam.location = centro + d * dist
+        _mirar(cam, centro)
+        bpy.context.view_layer.update()
+        if not cantos:
+            break
+        pts = [world_to_camera_view(cena, cam, p) for p in cantos]
+        if min(p.z for p in pts) <= 0:      # algum canto atrás da câmera: afasta
+            dist *= 1.5
+            continue
+        xs, ys = [p.x for p in pts], [p.y for p in pts]
+        # recentraliza na imagem e mede quanto do quadro está ocupado
+        meio = (max(xs) + min(xs)) / 2 - 0.5, (max(ys) + min(ys)) / 2 - 0.5
+        ocupa = max(max(xs) - min(xs), max(ys) - min(ys))
+        alvo = 1 / folga
+        dist *= max(0.2, ocupa / alvo)
+        direita = cam.matrix_world.to_3x3() @ Vector((1, 0, 0))
+        cima = cam.matrix_world.to_3x3() @ Vector((0, 1, 0))
+        largura = 2 * dist * math.tan(fov / 2)
+        centro = centro + direita * meio[0] * largura + cima * meio[1] * largura
     return cam
 
 
@@ -473,6 +498,27 @@ def exportar(caminho, so_selecionados=False):
         raise ValueError(f"formato não suportado: {ext}")
     print(f"[atelie] exportado: {caminho}")
     return caminho
+
+
+def glb_para_json(glb, saida=None):
+    """Converte um .glb no mesmo modelo em glTF de texto (JSON com os dados em base64).
+    Serve para hospedagens que só aceitam texto/JSON; o GLTFLoader do three.js lê igual."""
+    import base64
+    import struct
+    with open(glb, "rb") as f:
+        dados = f.read()
+    assert dados[:4] == b"glTF", "não é um .glb"
+    tam_json = struct.unpack_from("<I", dados, 12)[0]
+    doc = json.loads(dados[20:20 + tam_json])
+    resto = dados[20 + tam_json:]
+    if resto:
+        tam_bin = struct.unpack_from("<I", resto, 0)[0]
+        doc["buffers"][0]["uri"] = "data:application/octet-stream;base64," + base64.b64encode(resto[8:8 + tam_bin]).decode()
+    saida = saida or os.path.splitext(glb)[0] + ".json"
+    with open(saida, "w", encoding="utf-8") as f:
+        json.dump(doc, f, separators=(",", ":"))
+    print(f"[atelie] glTF em JSON: {saida}")
+    return saida
 
 
 # ——— inspecionar ———

@@ -64,8 +64,9 @@ Ou peça ao Claude Code, em português mesmo:
 
 ## Estado (honesto)
 
-Os nomes de toda a API do Blender usada foram conferidos contra as definições oficiais do Blender 4.2
-(`fake-bpy-module`), o Python compila e o rodador foi testado. **Ainda não rodou num Blender de verdade**:
-na primeira vez, rode `exemplos/caneca.py`, olhe o PNG e, se algo falhar, o próprio Claude lê o erro e corrige.
+Testado no **Blender 4.2.9 LTS**: a cena da caneca e o jogo `jogos/broto/` (personagem com esqueleto e
+5 animações, ilha com ~600 peças, exportação glTF) foram feitos com estas funções. Os testes acharam e corrigiram
+dois problemas: a luz automática forte demais (agora 15 × distância²) e o enquadramento que deixava o objeto
+pequeno (agora mede onde os cantos caem na imagem). Ainda não testado em Blender 5.x.
 
 Licença: MIT.

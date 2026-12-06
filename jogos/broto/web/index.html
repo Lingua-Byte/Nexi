@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Broto na ilha</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE jogo: alegre, macio, de manhã
+   IDEA uma ilha-brinquedo flutuando no céu, com o Broto (feito no Blender) como estrela
+   PICTURE a própria cena 3D em tela cheia; o painel fica nos cantos
+   COLOUR céu azul-claro, grama verde, semente dourada como destaque, tinta marrom-escura nos textos
+   TYPE Fredoka 700 nos números e títulos, Fredoka 500 no resto
+   LAYOUT tela cheia; contador e tempo no alto; no celular, joystick à esquerda e botões à direita */
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;background:#9fd6f5;font-family:Fredoka,system-ui,sans-serif;color:#3b2416;touch-action:none;-webkit-user-select:none;user-select:none}
+#ceu{position:fixed;inset:0;background:linear-gradient(#5fb8ef 0%,#a8dcf7 55%,#e6f6ff 100%)}
+canvas{position:fixed;inset:0;display:block}
+.hud{position:fixed;top:max(14px,env(safe-area-inset-top));left:14px;right:14px;display:flex;justify-content:space-between;gap:10px;pointer-events:none}
+.pilula{background:#fffaf0;border:3px solid #3b2416;border-radius:999px;padding:6px 16px 6px 10px;display:flex;align-items:center;gap:8px;font:700 22px/1 Fredoka,sans-serif;box-shadow:0 4px 0 #3b2416}
+.pilula svg{width:26px;height:26px}
+.tempo{padding:6px 16px;font-variant-numeric:tabular-nums}
+#aviso{position:fixed;left:50%;top:22%;transform:translate(-50%,-50%) scale(.6);opacity:0;font:700 clamp(28px,6vw,48px)/1 Fredoka,sans-serif;color:#fff;-webkit-text-stroke:2px #3b2416;paint-order:stroke;text-shadow:0 4px 0 #3b2416;transition:.25s;pointer-events:none;white-space:nowrap}
+#aviso.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.tela{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(40,90,130,.25);z-index:5}
+.cartao{background:#fffaf0;border:3px solid #3b2416;border-radius:22px;box-shadow:0 8px 0 #3b2416;padding:22px 24px;max-width:420px;width:100%}
+.cartao h1{margin:0 0 6px;font:700 40px/1.05 Fredoka,sans-serif}
+.cartao p{margin:0 0 14px;font-size:17px;line-height:1.4}
+.teclas{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:15px;margin:0 0 18px;align-items:center}
+kbd{font:700 13px Fredoka,sans-serif;background:#fff;border:2px solid #3b2416;border-bottom-width:4px;border-radius:8px;padding:2px 7px;white-space:nowrap}
+.btn{font:700 22px Fredoka,sans-serif;width:100%;min-height:56px;border:3px solid #3b2416;border-radius:16px;background:#ffc83d;color:#3b2416;box-shadow:0 5px 0 #3b2416;cursor:pointer}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #3b2416}
+.btn:focus-visible{outline:3px solid #2b59ff;outline-offset:3px}
+.btn[disabled]{background:#eee;color:#8a7a6a}
+.peq{font-size:13px;color:#7a5a46;margin:12px 0 0}
+.toque{display:none}
+@media (pointer:coarse){.toque{display:block}.so-teclado{display:none}}
+#pad{position:fixed;left:max(18px,env(safe-area-inset-left));bottom:max(22px,env(safe-area-inset-bottom));width:132px;height:132px;border-radius:50%;background:rgba(255,250,240,.45);border:3px solid rgba(59,36,22,.5)}
+#pino{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:#fffaf0;border:3px solid #3b2416}
+.botoes{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(26px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px;align-items:flex-end}
+.redondo{width:84px;height:84px;border-radius:50%;border:3px solid #3b2416;background:#ffc83d;box-shadow:0 5px 0 #3b2416;font:700 16px Fredoka,sans-serif;color:#3b2416}
+.redondo.peq2{width:62px;height:62px;font-size:13px;background:#fffaf0}
+.redondo:active{transform:translateY(3px);box-shadow:0 2px 0 #3b2416}
+</style>
+</head>
+<body>
+<div id="ceu"></div>
+<div class="hud">
+  <div class="pilula"><svg viewBox="0 0 26 26" aria-hidden="true"><ellipse cx="13" cy="15" rx="7" ry="9" fill="#ffc83d" stroke="#3b2416" stroke-width="2"/><path d="M13 6c2-4 6-4 8-3-1 3-4 5-8 3z" fill="#4fc46e" stroke="#3b2416" stroke-width="1.6"/></svg><span id="conta">0/14</span></div>
+  <div class="pilula tempo" id="tempo">0:00</div>
+</div>
+<div id="aviso"></div>
+<div class="toque" id="controles" hidden>
+  <div id="pad"><div id="pino"></div></div>
+  <div class="botoes"><button class="redondo peq2" id="bAcenar" type="button">Oi!</button><button class="redondo" id="bPular" type="button">Pular</button></div>
+</div>
+
+<div class="tela" id="inicio">
+  <div class="cartao">
+    <h1>Broto na ilha</h1>
+    <p>O vento espalhou as sementes douradas pela ilha. Ajude o Broto a juntar todas, algumas estão no alto dos tocos.</p>
+    <div class="teclas so-teclado">
+      <kbd>W A S D</kbd><span>andar (ou setas)</span>
+      <kbd>Shift</kbd><span>correr</span>
+      <kbd>Espaço</kbd><span>pular</span>
+      <kbd>E</kbd><span>acenar</span>
+      <kbd>arrastar</kbd><span>girar a câmera</span>
+    </div>
+    <div class="teclas toque">
+      <kbd>bola</kbd><span>andar; empurre até a borda para correr</span>
+      <kbd>Pular</kbd><span>pular · <b>Oi!</b> acenar</span>
+      <kbd>arrastar</kbd><span>no resto da tela, girar a câmera</span>
+    </div>
+    <button class="btn" id="jogar" type="button" disabled>Carregando…</button>
+    <p class="peq">Personagem e ilha modelados e animados no Blender.</p>
+  </div>
+</div>
+<div class="tela" id="fim" hidden>
+  <div class="cartao">
+    <h1>Ilha plantada!</h1>
+    <p id="resumo"></p>
+    <button class="btn" id="denovo" type="button">Jogar de novo</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const RAIO_ILHA = 14, GRAV = -22, PULO = 8.2, ANDA = 3.2, CORRE = 6.4, RAIO_BROTO = 0.38;
+
+/* ——— cena ——— */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.insertBefore(renderer.domElement, $('ceu').nextSibling);
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xcdeeff, 30, 70);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 200);
+scene.add(new THREE.HemisphereLight(0xdff3ff, 0x6a8a4a, 0.75));
+const sol = new THREE.DirectionalLight(0xfff1dc, 2.1);
+sol.position.set(12, 20, 8);
+sol.castShadow = true;
+sol.shadow.mapSize.set(2048, 2048);
+Object.assign(sol.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 60 });
+sol.shadow.bias = -0.0008;
+scene.add(sol, sol.target);
+
+/* nuvens fofas em volta da ilha */
+const nuvemMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+const bola = new THREE.SphereGeometry(1, 20, 14);
+const nuvens = [];
+let semente_aleatoria = 7;
+const rnd = () => (semente_aleatoria = semente_aleatoria * 16807 % 2147483647) / 2147483647;
+for (let i = 0; i < 14; i++) {
+  const g = new THREE.Group();
+  for (let k = 0; k < 5; k++) {
+    const m = new THREE.Mesh(bola, nuvemMat);
+    const s = 1.2 + rnd() * 1.6;
+    m.scale.set(s * 1.3, s * 0.8, s);
+    m.position.set((k - 2) * 1.5, rnd() * 0.6, rnd() * 1.2);
+    g.add(m);
+  }
+  const ang = i / 14 * Math.PI * 2, d = 22 + rnd() * 14;
+  g.position.set(Math.cos(ang) * d, -6 + rnd() * 10, Math.sin(ang) * d);
+  g.userData.vel = 0.02 + rnd() * 0.03;
+  scene.add(g); nuvens.push(g);
+}
+
+/* ——— estado ——— */
+const obst = [], tocos = [], sementes = [];
+let broto, mixer, acoes = {}, atual = null, modeloSemente = null;
+const pos = new THREE.Vector3(0, 0, 0), vel = new THREE.Vector3();
+let noChao = true, rumo = Math.PI, camYaw = Math.PI, camPitch = 0.38, jogando = false, inicioT = 0, pegas = 0, acenando = 0;
+const teclas = {};
+
+function tocar(nome, fade = 0.18, umaVez = false) {
+  const a = acoes[nome];
+  if (!a || atual === a) return;
+  a.reset();
+  a.setLoop(umaVez ? THREE.LoopOnce : THREE.LoopRepeat);
+  a.clampWhenFinished = umaVez;
+  a.play();
+  if (atual) atual.crossFadeTo(a, fade, false);
+  atual = a;
+}
+
+/* ——— carregar o que veio do Blender ——— */
+const loader = new THREE.GLTFLoader();
+const progresso = {};
+const mostra = () => { const t = Object.values(progresso); $('jogar').textContent = `Carregando… ${Math.round(t.reduce((s, v) => s + v, 0) / 2)}%`; };
+const carrega = url => new Promise((ok, erro) => loader.load(url, ok, e => { if (e.total) { progresso[url] = e.loaded / e.total * 100; mostra(); } }, erro));
+
+Promise.all([carrega('cenario.json'), carrega('broto.json')]).then(([cen, per]) => {
+  cen.scene.traverse(o => {
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    if (o.name.startsWith('Obst_')) obst.push({ x: o.position.x, z: o.position.z, r: o.userData.raio || 0.5, copa: o.userData.copa });
+    if (o.name.startsWith('Toco_')) tocos.push({ x: o.position.x, z: o.position.z, r: o.userData.raio, h: o.userData.altura });
+  });
+  modeloSemente = cen.scene.getObjectByName('Semente');
+  const pontos = [];
+  cen.scene.traverse(o => { if (/^Semente_\d+$/.test(o.name)) pontos.push(o.position.clone()); });
+  modeloSemente.parent.remove(modeloSemente);
+  scene.add(cen.scene);
+  pontos.forEach(p => {
+    const s = modeloSemente.clone();
+    s.position.copy(p);
+    s.userData.base = p.y;
+    s.userData.fase = Math.random() * 6;
+    s.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    scene.add(s); sementes.push(s);
+  });
+  $('conta').textContent = `0/${sementes.length}`;
+
+  broto = per.scene;
+  broto.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  scene.add(broto);
+  mixer = new THREE.AnimationMixer(broto);
+  per.animations.forEach(c => { acoes[c.name] = mixer.clipAction(c); });
+  tocar('Parado', 0);
+  mixer.addEventListener('finished', e => {
+    if (e.action === acoes.Acenar) { acenando = 0; atual = acoes.Acenar; tocar('Parado', 0.25); }
+  });
+  $('jogar').disabled = false;
+  $('jogar').textContent = 'Jogar';
+}).catch(() => { $('jogar').textContent = 'Não consegui carregar a ilha'; });
+
+/* ——— som curtinho (só depois de um toque ou tecla) ——— */
+let ac = null;
+function bip(f1, f2, dur = 0.12, tipo = 'triangle') {
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = tipo; o.frequency.setValueAtTime(f1, ac.currentTime);
+  o.frequency.exponentialRampToValueAtTime(f2, ac.currentTime + dur);
+  g.gain.setValueAtTime(0.18, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+  o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
+}
+function liga() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; } }
+
+/* ——— jogo ——— */
+function aviso(txt) { const a = $('aviso'); a.textContent = txt; a.classList.add('on'); clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.remove('on'), 1100); }
+
+function comecar() {
+  liga();
+  pos.set(0, 0, 0); vel.set(0, 0, 0); rumo = 0; camYaw = Math.PI; pegas = 0;
+  sementes.forEach(s => { s.visible = true; });
+  $('conta').textContent = `0/${sementes.length}`;
+  $('inicio').hidden = true; $('fim').hidden = true;
+  $('controles').hidden = !matchMedia('(pointer:coarse)').matches;
+  jogando = true; inicioT = performance.now();
+  aviso('Vamos!');
+}
+$('jogar').addEventListener('click', comecar);
+$('denovo').addEventListener('click', comecar);
+
+function pular() { if (!jogando || !noChao) return; vel.y = PULO; noChao = false; acenando = 0; atual = null; tocar('Pular', 0.08, true); bip(330, 660); }
+function acenar() { if (!jogando || !noChao || acenando) return; acenando = 1; atual = null; tocar('Acenar', 0.2, true); bip(520, 780, 0.2, 'sine'); }
+
+addEventListener('keydown', e => {
+  teclas[e.code] = true; liga();
+  if (e.code === 'Space') { e.preventDefault(); pular(); }
+  if (e.code === 'KeyE') acenar();
+});
+addEventListener('keyup', e => { teclas[e.code] = false; });
+
+/* joystick e câmera por toque/arraste */
+const joy = { id: null, x: 0, y: 0 };
+let arrasto = null;
+const pad = $('pad'), pino = $('pino');
+pad.addEventListener('pointerdown', e => { joy.id = e.pointerId; pad.setPointerCapture(e.pointerId); moveJoy(e); liga(); });
+pad.addEventListener('pointermove', e => { if (e.pointerId === joy.id) moveJoy(e); });
+const soltaJoy = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; pino.style.transform = ''; };
+pad.addEventListener('pointerup', soltaJoy); pad.addEventListener('pointercancel', soltaJoy);
+function moveJoy(e) {
+  const r = pad.getBoundingClientRect(), R = r.width / 2;
+  let dx = (e.clientX - r.left - R) / R, dy = (e.clientY - r.top - R) / R;
+  const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+  joy.x = dx; joy.y = dy;
+  pino.style.transform = `translate(${dx * R * 0.6}px,${dy * R * 0.6}px)`;
+}
+$('bPular').addEventListener('pointerdown', e => { e.preventDefault(); liga(); pular(); });
+$('bAcenar').addEventListener('pointerdown', e => { e.preventDefault(); liga(); acenar(); });
+renderer.domElement.addEventListener('pointerdown', e => { arrasto = { id: e.pointerId, x: e.clientX, y: e.clientY }; renderer.domElement.setPointerCapture(e.pointerId); });
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!arrasto || e.pointerId !== arrasto.id) return;
+  camYaw -= (e.clientX - arrasto.x) * 0.006;
+  camPitch = Math.min(1.0, Math.max(0.12, camPitch + (e.clientY - arrasto.y) * 0.004));
+  arrasto.x = e.clientX; arrasto.y = e.clientY;
+});
+const soltaCam = () => { arrasto = null; };
+renderer.domElement.addEventListener('pointerup', soltaCam); renderer.domElement.addEventListener('pointercancel', soltaCam);
+
+/* chão: altura da ilha ou do toco embaixo dos pés */
+function alturaChao(x, z, y) {
+  let h = Math.hypot(x, z) < RAIO_ILHA - 0.1 ? 0 : -Infinity;
+  for (const t of tocos) if (Math.hypot(x - t.x, z - t.z) < t.r + 0.1 && y >= t.h - 0.25) h = Math.max(h, t.h);
+  return h;
+}
+
+const relogio = new THREE.Clock();
+const alvoCam = new THREE.Vector3(), olhar = new THREE.Vector3();
+function quadro() {
+  requestAnimationFrame(quadro);
+  const dt = Math.min(relogio.getDelta(), 0.05), t = relogio.elapsedTime;
+  nuvens.forEach(n => { n.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), n.userData.vel * dt); });
+  sementes.forEach(s => { if (s.visible) { s.rotation.y += dt * 1.8; s.position.y = s.userData.base + Math.sin(t * 2.5 + s.userData.fase) * 0.08; } });
+  if (!broto) { renderer.render(scene, camera); return; }
+
+  /* entrada → direção relativa à câmera */
+  let ix = 0, iz = 0;
+  if (jogando) {
+    ix = (teclas.KeyD || teclas.ArrowRight ? 1 : 0) - (teclas.KeyA || teclas.ArrowLeft ? 1 : 0) + joy.x;
+    iz = (teclas.KeyS || teclas.ArrowDown ? 1 : 0) - (teclas.KeyW || teclas.ArrowUp ? 1 : 0) + joy.y;
+  }
+  const forca = Math.min(1, Math.hypot(ix, iz));
+  const correndo = teclas.ShiftLeft || teclas.ShiftRight || Math.hypot(joy.x, joy.y) > 0.85;
+  if (forca > 0.12) {
+    if (acenando) { acenando = 0; atual = null; }
+    const ang = Math.atan2(ix, iz) + camYaw;   // a câmera fica em camYaw; “frente” é o lado oposto
+    const v = (correndo ? CORRE : ANDA) * forca;
+    vel.x = Math.sin(ang) * v; vel.z = Math.cos(ang) * v;
+    let dif = ang - rumo; dif = Math.atan2(Math.sin(dif), Math.cos(dif));
+    rumo += dif * Math.min(1, dt * 12);
+  } else { vel.x *= Math.max(0, 1 - dt * 14); vel.z *= Math.max(0, 1 - dt * 14); }
+
+  /* física simples: gravidade, chão, tocos e obstáculos */
+  vel.y += GRAV * dt;
+  pos.addScaledVector(vel, dt);
+  for (const o of obst) {
+    const dx = pos.x - o.x, dz = pos.z - o.z, d = Math.hypot(dx, dz), min = o.r + RAIO_BROTO;
+    if (d < min && d > 0.0001) { pos.x = o.x + dx / d * min; pos.z = o.z + dz / d * min; }
+  }
+  for (const tc of tocos) {
+    const dx = pos.x - tc.x, dz = pos.z - tc.z, d = Math.hypot(dx, dz), min = tc.r + RAIO_BROTO * 0.7;
+    if (d < min && pos.y < tc.h - 0.25 && d > 0.0001) { pos.x = tc.x + dx / d * min; pos.z = tc.z + dz / d * min; }
+  }
+  const chao = alturaChao(pos.x, pos.z, pos.y);
+  if (pos.y <= chao) {
+    if (!noChao && vel.y < -9) bip(180, 90, 0.08, 'sine');
+    pos.y = chao; vel.y = 0; noChao = true;
+  } else if (pos.y > chao + 0.05) noChao = false;
+  if (pos.y < -18) { pos.set(0, 6, 0); vel.set(0, 0, 0); aviso('Ops! De volta'); bip(400, 120, 0.3, 'sawtooth'); }
+
+  /* animação conforme o movimento */
+  const vh = Math.hypot(vel.x, vel.z);
+  if (noChao && !acenando && (atual !== acoes.Pular || acoes.Pular.time > 0.55 || !acoes.Pular.isRunning())) {
+    if (vh > 4.5) tocar('Correr'); else if (vh > 0.4) tocar('Andar'); else tocar('Parado', 0.25);
+    if (acoes.Andar) acoes.Andar.timeScale = Math.max(0.6, vh / ANDA);
+  }
+  mixer.update(dt);
+  broto.position.copy(pos);
+  broto.rotation.y = rumo;
+
+  /* sementes */
+  for (const s of sementes) {
+    if (!s.visible) continue;
+    if (s.position.distanceTo(new THREE.Vector3(pos.x, pos.y + 0.55, pos.z)) < 0.85) {
+      s.visible = false; pegas++;
+      $('conta').textContent = `${pegas}/${sementes.length}`;
+      bip(660, 1320, 0.15); setTimeout(() => bip(990, 1760, 0.12), 90);
+      if (pegas === sementes.length) {
+        jogando = false; atual = null; acenando = 1; tocar('Acenar', 0.2, true);
+        const seg = (performance.now() - inicioT) / 1000;
+        let rec = null; try { rec = +localStorage.getItem('broto-recorde') || null; if (!rec || seg < rec) localStorage.setItem('broto-recorde', seg.toFixed(1)); } catch (e) {}
+        $('resumo').textContent = `O Broto juntou as ${sementes.length} sementes em ${fmt(seg)}.` + (rec && seg >= rec ? ` Seu recorde é ${fmt(rec)}.` : ' Novo recorde!');
+        setTimeout(() => { $('fim').hidden = false; $('controles').hidden = true; }, 1600);
+      } else if (pegas === sementes.length - 1) aviso('Falta uma!');
+      else aviso('+1 semente');
+    }
+  }
+  if (jogando) $('tempo').textContent = fmt((performance.now() - inicioT) / 1000);
+
+  /* câmera seguindo, com suavidade */
+  if (!$('inicio').hidden) {
+    /* vitrine: na tela inicial a câmera passeia em volta da ilha */
+    camera.position.set(Math.sin(t * 0.12) * 24, 11, Math.cos(t * 0.12) * 24);
+    olhar.set(0, -1, 0);
+  } else {
+    const dist = innerWidth < innerHeight ? 6.6 : 6;
+    alvoCam.set(pos.x + Math.sin(camYaw) * Math.cos(camPitch) * dist, pos.y + 1 + Math.sin(camPitch) * dist, pos.z + Math.cos(camYaw) * Math.cos(camPitch) * dist);
+    desviaCopas(alvoCam);
+    camera.position.lerp(alvoCam, Math.min(1, dt * 6));
+    olhar.lerp(new THREE.Vector3(pos.x, pos.y + 0.8, pos.z), Math.min(1, dt * 10));
+  }
+  camera.lookAt(olhar);
+  sol.position.set(pos.x + 12, 20, pos.z + 8); sol.target.position.set(pos.x, 0, pos.z);
+  renderer.render(scene, camera);
+}
+/* se uma copa fica entre a cabeça do Broto e a câmera, a câmera chega mais perto */
+const cabeca = new THREE.Vector3(), dir = new THREE.Vector3(), f = new THREE.Vector3();
+function desviaCopas(c) {
+  cabeca.set(pos.x, pos.y + 0.9, pos.z);
+  dir.subVectors(c, cabeca);
+  const a = dir.lengthSq();
+  let tMin = 1;
+  for (const o of obst) {
+    if (!o.copa) continue;
+    f.set(cabeca.x - o.x, cabeca.y - o.copa, cabeca.z - o.z);
+    const b = 2 * f.dot(dir), cc = f.lengthSq() - 1.6 * 1.6, disc = b * b - 4 * a * cc;
+    if (cc < 0 || disc <= 0) continue;
+    const t1 = (-b - Math.sqrt(disc)) / (2 * a);
+    if (t1 > 0 && t1 < tMin) tMin = t1;
+  }
+  if (tMin < 1) c.copy(cabeca).addScaledVector(dir, Math.max(0.3, tMin - 0.04));
+}
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+camera.position.set(0, 6, 9); olhar.set(0, 0.8, 0);
+quadro();
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+}
+</script>
+</body>
+</html>
