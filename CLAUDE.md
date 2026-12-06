@@ -123,3 +123,5 @@ As correções do diário e as frases traduzidas viram cartões para treinar (li
 - Testar com Playwright simulando celular; os modelos de teste podem ser baixados com `python3 tools/fetch_models.py <pasta> pt-en en-pt en-es es-en`.
 - Ao mudar o app, acrescentar uma linha em `NEWS` (topo de `linguas/app.js`): ela aparece no aviso “Atualizado ✓”.
 - Publicar no `main` e acompanhar o workflow de deploy.
+- Skills do Claude Code para o RAIZ em `.claude/skills/`: `raiz-novo-conceito`, `raiz-testar-tradutor`, `raiz-regra-gramatica`, `raiz-celular`, `raiz-publicar`.
+- `blender-skills/` é outro projeto (skills para o Claude Code controlar o Blender); não faz parte do RAIZ.

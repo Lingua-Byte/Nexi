@@ -1,0 +1,7 @@
+{
+  "name": "atelie-blender",
+  "version": "1.0.0",
+  "description": "Ateliê: o Claude Code monta, ilumina, renderiza, anima e exporta cenas no Blender por script — e olha o próprio render para corrigir.",
+  "license": "MIT",
+  "keywords": ["blender", "3d", "render", "animação", "gltf", "pt-BR"]
+}
